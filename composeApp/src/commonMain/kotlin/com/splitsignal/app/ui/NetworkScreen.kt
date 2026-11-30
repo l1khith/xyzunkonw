@@ -1,5 +1,7 @@
 package com.splitsignal.app.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -41,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,12 +55,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
 import com.splitsignal.core.domain.DiscoveredPeer
 import com.splitsignal.core.domain.FriendRecord
@@ -136,6 +142,33 @@ fun NetworkScreen(
 
     val onlineCount = nearbyState.friendsInRange.size + nearbyState.unknownNearby.size
 
+    val animBlock1 = remember { Animatable(0f) }
+    val animBlock2 = remember { Animatable(0f) }
+    val animBlock3 = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        launch {
+            animBlock1.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            )
+        }
+        delay(80)
+        launch {
+            animBlock2.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            )
+        }
+        delay(80)
+        launch {
+            animBlock3.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -150,88 +183,187 @@ fun NetworkScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
-                NetworkHeader(onlineCount = onlineCount)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = animBlock1.value
+                            translationY = (1f - animBlock1.value) * 36.dp.toPx()
+                        },
+                ) {
+                    NetworkHeader(onlineCount = onlineCount)
+                }
             }
 
             item(key = "radar_card") {
-                NetworkScanCard(
-                    isScanning = isScanning,
-                    nearbyCount = onlineCount,
-                    onToggleScan = onToggleScan,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = animBlock1.value
+                            translationY = (1f - animBlock1.value) * 36.dp.toPx()
+                        },
+                ) {
+                    NetworkScanCard(
+                        isScanning = isScanning,
+                        nearbyCount = onlineCount,
+                        onToggleScan = onToggleScan,
+                    )
+                }
             }
 
             item(key = "search_bar") {
-                NetworkSearchBar(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            alpha = animBlock2.value
+                            translationY = (1f - animBlock2.value) * 36.dp.toPx()
+                        },
+                ) {
+                    NetworkSearchBar(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                    )
+                }
             }
 
             if (filteredRequests.isNotEmpty()) {
                 item(key = "section_pending") {
-                    NetworkSectionHeader(title = "PENDING REQUESTS (${filteredRequests.size})")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkSectionHeader(title = "PENDING REQUESTS (${filteredRequests.size})")
+                    }
                 }
                 items(
                     items = filteredRequests,
                     key = { "req_${it.fromUserId}" },
                 ) { request ->
-                    NetworkPendingRequestRow(
-                        request = request,
-                        onAccept = { onAcceptRequest(request) },
-                        onDecline = { onDeclineRequest(request) },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkPendingRequestRow(
+                            request = request,
+                            onAccept = { onAcceptRequest(request) },
+                            onDecline = { onDeclineRequest(request) },
+                        )
+                    }
                 }
             }
 
             if (filteredFriendsInRange.isNotEmpty()) {
                 item(key = "section_friends_in_range") {
-                    NetworkSectionHeader(title = "FRIENDS IN RANGE (${filteredFriendsInRange.size})")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkSectionHeader(title = "FRIENDS IN RANGE (${filteredFriendsInRange.size})")
+                    }
                 }
                 items(
                     items = filteredFriendsInRange,
                     key = { "friend_online_${it.userId}" },
                 ) { peer ->
-                    NetworkFriendInRangeRow(
-                        peer = peer,
-                        onChat = { onChatPeer(peer) },
-                        onDuel = { onDuelPeer(peer) },
-                        onSendFile = { onSendFileToPeer(peer) },
-                        onRemove = { friendPendingRemoval = peer.userId to peer.displayName },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkFriendInRangeRow(
+                            peer = peer,
+                            onChat = { onChatPeer(peer) },
+                            onDuel = { onDuelPeer(peer) },
+                            onSendFile = { onSendFileToPeer(peer) },
+                            onRemove = { friendPendingRemoval = peer.userId to peer.displayName },
+                        )
+                    }
                 }
             }
 
             if (filteredUnknownNearby.isNotEmpty()) {
                 item(key = "section_discovered") {
-                    NetworkSectionHeader(title = "DISCOVERED ON LOCAL WI-FI (${filteredUnknownNearby.size})")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkSectionHeader(title = "DISCOVERED ON LOCAL WI-FI (${filteredUnknownNearby.size})")
+                    }
                 }
                 items(
                     items = filteredUnknownNearby,
                     key = { "discovered_${it.userId}" },
                 ) { peer ->
-                    NetworkDiscoveredPeerRow(
-                        peer = peer,
-                        onAddFriend = { pendingAddFriendPeer = peer },
-                        onChat = { onChatPeer(peer) },
-                        onSendFile = { onSendFileToPeer(peer) },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkDiscoveredPeerRow(
+                            peer = peer,
+                            onAddFriend = { pendingAddFriendPeer = peer },
+                            onChat = { onChatPeer(peer) },
+                            onSendFile = { onSendFileToPeer(peer) },
+                        )
+                    }
                 }
             }
 
             if (filteredOfflineFriends.isNotEmpty()) {
                 item(key = "section_offline") {
-                    NetworkSectionHeader(title = "OFFLINE FRIENDS (${filteredOfflineFriends.size})")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkSectionHeader(title = "OFFLINE FRIENDS (${filteredOfflineFriends.size})")
+                    }
                 }
                 items(
                     items = filteredOfflineFriends,
                     key = { "friend_offline_${it.userId}" },
                 ) { friend ->
-                    NetworkOfflineFriendRow(
-                        friend = friend,
-                        onClick = { onViewOfflineFriend(friend) },
-                        onRemove = { friendPendingRemoval = friend.userId to friend.displayName },
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkOfflineFriendRow(
+                            friend = friend,
+                            onClick = { onViewOfflineFriend(friend) },
+                            onRemove = { friendPendingRemoval = friend.userId to friend.displayName },
+                        )
+                    }
                 }
             }
 
@@ -242,10 +374,19 @@ fun NetworkScreen(
                 filteredOfflineFriends.isEmpty()
             ) {
                 item(key = "empty_state") {
-                    NetworkEmptyStateCard(
-                        isScanning = isScanning,
-                        hasFilter = trimmedQuery.isNotEmpty(),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = animBlock3.value
+                                translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                            },
+                    ) {
+                        NetworkEmptyStateCard(
+                            isScanning = isScanning,
+                            hasFilter = trimmedQuery.isNotEmpty(),
+                        )
+                    }
                 }
             }
         }
@@ -408,7 +549,7 @@ private fun NetworkScanCard(
                     Text(
                         text = "Start Scanning",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SplitSignalColors.TextPrimary,
+                        color = Color.White,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
@@ -597,7 +738,7 @@ private fun NetworkPendingRequestRow(
                     Text(
                         text = "Accept",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SplitSignalColors.TextPrimary,
+                        color = Color.White,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                 }
@@ -632,68 +773,28 @@ private fun NetworkFriendInRangeRow(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(SplitSignalColors.AccentEmerald),
+                        .background(Color(0xFFF7F8F8)), // Monochrome online dot
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = peer.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = SplitSignalColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (peer.status == PeerStatus.IN_GAME) {
-                            Text(
-                                text = "IN GAME",
-                                style = LinearTextStyles.TabularLabel.copy(fontSize = 10.sp),
-                                color = SplitSignalColors.AccentAmber,
-                            )
-                        }
-                    }
-                    Text(
-                        text = peer.userId,
-                        style = LinearTextStyles.TabularLabel.copy(fontSize = 12.sp),
-                        color = SplitSignalColors.TextSecondary,
-                    )
-                    Text(
-                        text = "ELO ${peer.elo} | Streak ${peer.streakDays}d",
-                        style = LinearTextStyles.TabularLabel.copy(fontSize = 11.sp),
-                        color = SplitSignalColors.AccentIndigo,
-                    )
-                }
+                Text(
+                    text = "${peer.displayName} · ${peer.userId}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SplitSignalColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            TactileTile(
+                onClick = onChat,
+                backgroundColor = SplitSignalColors.AccentIndigo,
+                restingBorderColor = SplitSignalColors.AccentIndigo,
+                cornerRadius = 8.dp,
             ) {
-                NetworkActionIconButton(
-                    icon = Icons.Rounded.ChatBubbleOutline,
-                    contentDescription = "Chat with ${peer.displayName}",
-                    tint = SplitSignalColors.TextPrimary,
-                    onClick = onChat,
-                )
-                NetworkActionIconButton(
-                    icon = Icons.Rounded.SportsEsports,
-                    contentDescription = "Duel ${peer.displayName}",
-                    tint = SplitSignalColors.AccentIndigo,
-                    onClick = onDuel,
-                )
-                NetworkActionIconButton(
-                    icon = Icons.Rounded.AttachFile,
-                    contentDescription = "Send file to ${peer.displayName}",
-                    tint = SplitSignalColors.TextPrimary,
-                    onClick = onSendFile,
-                )
-                NetworkActionIconButton(
-                    icon = Icons.Rounded.PersonRemove,
-                    contentDescription = "Remove ${peer.displayName}",
-                    tint = SplitSignalColors.TextSecondary,
-                    onClick = onRemove,
+                Text(
+                    text = "Chat",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
         }
@@ -716,38 +817,23 @@ private fun NetworkDiscoveredPeerRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Row(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = peer.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SplitSignalColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (peer.status == PeerStatus.IN_GAME) {
-                        Text(
-                            text = "IN GAME",
-                            style = LinearTextStyles.TabularLabel.copy(fontSize = 10.sp),
-                            color = SplitSignalColors.AccentAmber,
-                        )
-                    }
-                }
-                Text(
-                    text = peer.userId,
-                    style = LinearTextStyles.TabularLabel.copy(fontSize = 12.sp),
-                    color = SplitSignalColors.TextSecondary,
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, SplitSignalColors.TextSecondary, CircleShape),
                 )
                 Text(
-                    text = "ELO ${peer.elo} | Streak ${peer.streakDays}d",
-                    style = LinearTextStyles.TabularLabel.copy(fontSize = 11.sp),
-                    color = SplitSignalColors.TextMuted,
+                    text = "${peer.displayName} · ${peer.userId}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SplitSignalColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -757,40 +843,30 @@ private fun NetworkDiscoveredPeerRow(
             ) {
                 TactileTile(
                     onClick = onAddFriend,
+                    backgroundColor = SplitSignalColors.SurfaceTile,
+                    restingBorderColor = SplitSignalColors.BorderSubtle,
+                    cornerRadius = 8.dp,
+                ) {
+                    Text(
+                        text = "+Add",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SplitSignalColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
+                TactileTile(
+                    onClick = onChat,
                     backgroundColor = SplitSignalColors.AccentIndigo,
                     restingBorderColor = SplitSignalColors.AccentIndigo,
                     cornerRadius = 8.dp,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PersonAdd,
-                            contentDescription = "Add Friend",
-                            tint = SplitSignalColors.TextPrimary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "Add Friend",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = SplitSignalColors.TextPrimary,
-                        )
-                    }
+                    Text(
+                        text = "Chat",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
                 }
-                NetworkActionIconButton(
-                    icon = Icons.Rounded.ChatBubbleOutline,
-                    contentDescription = "Chat with ${peer.displayName}",
-                    tint = SplitSignalColors.TextPrimary,
-                    onClick = onChat,
-                )
-                NetworkActionIconButton(
-                    icon = Icons.Rounded.AttachFile,
-                    contentDescription = "Send file to ${peer.displayName}",
-                    tint = SplitSignalColors.TextPrimary,
-                    onClick = onSendFile,
-                )
             }
         }
     }
@@ -814,54 +890,19 @@ private fun NetworkOfflineFriendRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            Text(
+                text = "${friend.displayName} · ${friend.userId}",
+                style = MaterialTheme.typography.titleMedium,
+                color = SplitSignalColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(SplitSignalColors.TextMuted),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = friend.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = SplitSignalColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = friend.userId,
-                        style = LinearTextStyles.TabularLabel.copy(fontSize = 12.sp),
-                        color = SplitSignalColors.TextMuted,
-                    )
-                    Text(
-                        text = "ELO ${friend.elo} | Streak ${friend.streakDays}d",
-                        style = LinearTextStyles.TabularLabel.copy(fontSize = 11.sp),
-                        color = SplitSignalColors.TextMuted,
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "History",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = SplitSignalColors.TextSecondary,
-                )
-                NetworkActionIconButton(
-                    icon = Icons.Rounded.PersonRemove,
-                    contentDescription = "Remove ${friend.displayName}",
-                    tint = SplitSignalColors.TextSecondary,
-                    onClick = onRemove,
-                )
-            }
+            )
+            Text(
+                text = "Last: 2d",
+                style = LinearTextStyles.TabularLabel.copy(fontSize = 11.sp),
+                color = SplitSignalColors.TextMuted,
+            )
         }
     }
 }

@@ -18,7 +18,7 @@ data class FriendRecord(
     val lastSeenEpochMs: Long,
     val duelWins: Int = 0,
     val duelLosses: Int = 0,
-    val elo: Int = 1200,
+    val elo: Int = 0,
     val streakDays: Int = 0,
     val topTrophy: String = "",
 )
@@ -235,6 +235,16 @@ class UserIdentityStore(
         val list = chatHistory.getOrPut(record.peerUserId) { mutableListOf() }
         if (list.any { it.messageId == record.messageId }) return
         list.add(record)
+        persistChatHistory()
+    }
+
+    /**
+     * Resets cached friends, head-to-head records, and local chat messages.
+     */
+    fun clearLocalData() {
+        _friends.value = emptyList()
+        persistFriends(emptyList())
+        chatHistory.clear()
         persistChatHistory()
     }
 

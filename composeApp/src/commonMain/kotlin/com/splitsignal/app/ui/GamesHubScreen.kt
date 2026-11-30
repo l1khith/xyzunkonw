@@ -1,6 +1,11 @@
-package com.splitsignal.app.ui
+﻿package com.splitsignal.app.ui
 
+import org.jetbrains.compose.resources.painterResource
+import splitsignal.composeapp.generated.resources.Res
+import splitsignal.composeapp.generated.resources.ic_chevron_right
+import splitsignal.composeapp.generated.resources.ic_expand_less
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -34,10 +39,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Storefront
@@ -61,10 +69,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.DrawableResource
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -78,6 +91,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.splitsignal.app.presentation.LinkTab
 import com.splitsignal.app.presentation.SplitSignalAppUiState
+import com.splitsignal.app.ui.design.SsIcon
+import com.splitsignal.app.ui.design.SsIcons
 import com.splitsignal.core.domain.DiscoveredRoom
 import com.splitsignal.core.domain.GameType
 import com.splitsignal.core.domain.PlayerRole
@@ -88,8 +103,15 @@ import com.splitsignal.core.domain.SudokuSize
 import com.splitsignal.core.domain.TransportConnectionState
 import kotlinx.coroutines.delay
 
-private val StreakAmber = Color(0xFFF59E0B)
-private val CoinGold = Color(0xFFFBBF24)
+
+private data class HubGameItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val icon: DrawableResource,
+    val tag: String,
+    val eloReward: String,
+)
 
 /**
  * Sudoku Duel centerpiece Games Hub with Daily Sprint, 1v1 Local Wi-Fi Race,
@@ -112,12 +134,7 @@ fun GamesHubScreen(
     onPlayKenKen: () -> Unit,
     onPlayMemoryMatrix: () -> Unit,
     onPlayMindsnap: () -> Unit,
-    onOpenVaultShop: () -> Unit,
     onOpenStatsProfile: () -> Unit,
-    onPlayMathSolo: () -> Unit,
-    onHostMathCoop: () -> Unit,
-    onPlayBattleshipAi: () -> Unit,
-    onHostBattleshipCoop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isWide = widthSizeClass == WindowWidthSizeClass.Expanded
@@ -129,66 +146,428 @@ fun GamesHubScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        MatiksTopStatusPill(
-            progressionState = progressionState,
-            onOpenStatsProfile = onOpenStatsProfile,
-            onOpenVaultShop = onOpenVaultShop,
-            modifier = Modifier
-                .widthIn(max = 920.dp)
-                .fillMaxWidth(),
-        )
+        var expandedGameId by remember { mutableStateOf<String?>(null) }
+
+        val animBlock1 = remember { Animatable(0f) }
+        val animBlock2 = remember { Animatable(0f) }
+        val animBlock3 = remember { Animatable(0f) }
+
+        LaunchedEffect(Unit) {
+            launch {
+                animBlock1.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                )
+            }
+            delay(80)
+            launch {
+                animBlock2.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                )
+            }
+            delay(80)
+            launch {
+                animBlock3.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                )
+            }
+        }
 
         Column(
             modifier = Modifier
                 .weight(1f)
-                .widthIn(max = 920.dp)
+                .widthIn(max = 800.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            DailyWorkoutHeroCard(
-                progressionState = progressionState,
-                onStartWorkout = onStartDailyWorkout,
-                onPlayDailySudoku = onPlayDailySprint,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 1. TODAY'S DAILY WORKOUT CARD
+            LinearCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = animBlock1.value
+                        translationY = (1f - animBlock1.value) * 36.dp.toPx()
+                    },
+                contentPadding = 16.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier.size(52.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val targetFraction = if (progressionState.dailyCompletedToday) {
+                                1f
+                            } else {
+                                progressionState.dailyStepsCompleted.coerceIn(0, 4) / 4f
+                            }
+                            val animatedFraction by animateFloatAsState(
+                                targetValue = targetFraction,
+                                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+                                label = "DailyProgressFraction",
+                            )
 
-            LocalArenaDuelCard(
-                onHostDuel = onHostDuel,
-                onJoinRoom = onJoinSudokuRace,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawArc(
+                                    color = Color(0xFF1F2228),
+                                    startAngle = -90f,
+                                    sweepAngle = 360f,
+                                    useCenter = false,
+                                    style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+                                )
+                                if (animatedFraction > 0.005f) {
+                                    drawArc(
+                                        color = if (progressionState.dailyCompletedToday) SplitSignalColors.AccentEmerald else SplitSignalColors.AccentIndigo,
+                                        startAngle = -90f,
+                                        sweepAngle = 360f * animatedFraction,
+                                        useCenter = false,
+                                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${progressionState.dailyStepsCompleted}/4",
+                                style = LinearTextStyles.TabularDigit.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                color = if (progressionState.dailyCompletedToday) SplitSignalColors.AccentEmerald else SplitSignalColors.TextPrimary,
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "DAILY WORKOUT",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SplitSignalColors.AccentIndigo,
+                            )
+                            Text(
+                                text = if (progressionState.dailyCompletedToday) "Workout Completed" else "4-Step Brain Circuit",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.2).sp,
+                                ),
+                                color = SplitSignalColors.TextPrimary,
+                            )
+                            Text(
+                                text = "${progressionState.streakDays} Day Streak · +50 ELO Bonus",
+                                style = LinearTextStyles.TabularLabel.copy(fontSize = 12.sp, color = SplitSignalColors.TextSecondary),
+                            )
+                        }
+                    }
+                    HubPillButton(
+                        label = if (progressionState.dailyCompletedToday) "Completed" else "Start Step",
+                        accentColor = SplitSignalColors.AccentIndigo,
+                        isProminent = !progressionState.dailyCompletedToday,
+                        onClick = onStartDailyWorkout,
+                    )
+                }
+            }
 
-            SixModesGridSection(
-                isWide = isWide,
-                onPlayCrossMath = onPlayCrossMath,
-                onPlayMathMaze = onPlayMathMaze,
-                onPlayKenKen = onPlayKenKen,
-                onPlayMiniSudoku = { onPlaySudokuSolo(SudokuSize.SPRINT_6X6, selectedDifficulty) },
-                onPlayMemoryMatrix = onPlayMemoryMatrix,
-                onPlayMindsnap = onPlayMindsnap,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 2. 1V1 LOCAL ARENA DUEL CARD
+            LinearCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = animBlock2.value
+                        translationY = (1f - animBlock2.value) * 36.dp.toPx()
+                    },
+                contentPadding = 16.dp,
+            ) {
+                var selectedDuelMode by remember { mutableStateOf(GameType.SUDOKU_6X6) }
+                val duelModes = listOf(
+                    GameType.SUDOKU_6X6,
+                    GameType.CROSS_MATH,
+                    GameType.KENKEN,
+                    GameType.MINDSNAP,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "1V1 LOCAL ARENA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SplitSignalColors.TextSecondary,
+                        )
+                        Text(
+                            text = "Local Wi-Fi Race",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.2).sp,
+                            ),
+                            color = SplitSignalColors.TextPrimary,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        duelModes.forEach { mode ->
+                            HubSegmentPill(
+                                label = when (mode) {
+                                    GameType.SUDOKU_6X6 -> "Sudoku"
+                                    GameType.CROSS_MATH -> "Cross Math"
+                                    GameType.KENKEN -> "KenKen"
+                                    else -> "Mindsnap"
+                                },
+                                isSelected = selectedDuelMode == mode,
+                                onClick = { selectedDuelMode = mode },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HubPillButton(
+                            label = "Host Duel",
+                            accentColor = SplitSignalColors.AccentIndigo,
+                            isProminent = true,
+                            onClick = { onHostDuel(selectedDuelMode) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        HubPillButton(
+                            label = "Join Room",
+                            accentColor = SplitSignalColors.TextPrimary,
+                            isProminent = false,
+                            onClick = onJoinSudokuRace,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
 
-            SoloPracticeAndVaultCard(
-                progressionState = progressionState,
-                selectedDifficulty = selectedDifficulty,
-                onSelectDifficulty = onSelectSudokuDifficulty,
-                onPlaySolo = onPlaySudokuSolo,
-                onOpenShop = onOpenVaultShop,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // 3. SOLO PRACTICE SECTION
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = animBlock3.value
+                        translationY = (1f - animBlock3.value) * 36.dp.toPx()
+                    },
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "SOLO PRACTICE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SplitSignalColors.TextSecondary,
+                )
 
-            OtherCoopGamesSection(
-                isWide = isWide,
-                onPlayMathSolo = onPlayMathSolo,
-                onHostMathCoop = onHostMathCoop,
-                onPlayBattleshipAi = onPlayBattleshipAi,
-                onHostBattleshipCoop = onHostBattleshipCoop,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            listOf(
+                HubGameItem("sudoku", "SUDOKU", "Classic 9x9 logic puzzle", SsIcons.SudokuGrid, "9×9", "+25 ELO"),
+                HubGameItem("cross_math", "CROSS MATH", "3x3 arithmetic crossword", SsIcons.CrossMath, "3×3", "+20 ELO"),
+                HubGameItem("kenken", "KENKEN", "4x4 arithmetic cages", SsIcons.KenKen, "4×4", "+25 ELO"),
+                HubGameItem("mindsnap", "MINDSNAP BLITZ", "60s rapid combo drill", SsIcons.MindSnap, "60s", "+30 ELO"),
+            ).forEach { (id, title, subtitle, gameIcon, tag, eloReward) ->
+                val isExpanded = expandedGameId == id
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SplitSignalColors.CardSlate)
+                        .border(
+                            1.dp,
+                            Brush.verticalGradient(
+                                listOf(Color(0x2EFFFFFF), Color(0x0FFFFFFF))
+                            ),
+                            RoundedCornerShape(12.dp),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedGameId = if (isExpanded) null else id },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF22252A), Color(0xFF15171A))
+                                    )
+                                )
+                                .border(
+                                    1.dp,
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x33FFFFFF), Color(0x0DFFFFFF))
+                                    ),
+                                    RoundedCornerShape(10.dp),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SsIcon(
+                                icon = gameIcon,
+                                contentDescription = title,
+                                tint = SplitSignalColors.TextPrimary,
+                                iconSize = 20.dp,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.2).sp,
+                                ),
+                                color = SplitSignalColors.TextPrimary,
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF8A8F98),
+                                ),
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF16181C))
+                                    .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = tag,
+                                    style = LinearTextStyles.TabularLabel.copy(
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF8A8F98),
+                                    ),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF16181C))
+                                    .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = eloReward,
+                                    style = LinearTextStyles.TabularLabel.copy(
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF5E6AD2),
+                                    ),
+                                )
+                            }
+                            Icon(
+                                painter = painterResource(
+                                    if (isExpanded) Res.drawable.ic_expand_less else Res.drawable.ic_chevron_right
+                                ),
+                                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                tint = Color(0xFF62666D),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    if (isExpanded) {
+                        var selectedMode by remember(id) { mutableStateOf<String?>(null) }
+                        HorizontalDivider(color = SplitSignalColors.BorderHairline, thickness = 1.dp)
+
+                        if (selectedMode == null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HubPillButton(
+                                    label = "Solo",
+                                    accentColor = SplitSignalColors.TextPrimary,
+                                    isProminent = false,
+                                    onClick = { selectedMode = "solo" },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                HubPillButton(
+                                    label = "Duo",
+                                    accentColor = SplitSignalColors.AccentIndigo,
+                                    isProminent = true,
+                                    onClick = { selectedMode = "duo" },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val isDuo = selectedMode == "duo"
+                                val easyLabel = if (id == "sudoku") "Easy 6×6" else "Easy"
+                                val hardLabel = if (id == "sudoku") "Hard 9×9" else "Hard"
+
+                                HubPillButton(
+                                    label = easyLabel,
+                                    accentColor = SplitSignalColors.TextPrimary,
+                                    isProminent = false,
+                                    onClick = {
+                                        if (isDuo) {
+                                            val gameType = when (id) {
+                                                "sudoku" -> GameType.SUDOKU_6X6
+                                                "cross_math" -> GameType.CROSS_MATH
+                                                "kenken" -> GameType.KENKEN
+                                                else -> GameType.MINDSNAP
+                                            }
+                                            onHostDuel(gameType)
+                                        } else {
+                                            when (id) {
+                                                "sudoku" -> onPlaySudokuSolo(SudokuSize.SPRINT_6X6, SudokuDifficulty.EASY)
+                                                "cross_math" -> onPlayCrossMath()
+                                                "kenken" -> onPlayKenKen()
+                                                else -> onPlayMindsnap()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                HubPillButton(
+                                    label = hardLabel,
+                                    accentColor = SplitSignalColors.AccentIndigo,
+                                    isProminent = true,
+                                    onClick = {
+                                        if (isDuo) {
+                                            val gameType = when (id) {
+                                                "sudoku" -> GameType.SUDOKU_9X9
+                                                "cross_math" -> GameType.CROSS_MATH
+                                                "kenken" -> GameType.KENKEN
+                                                else -> GameType.MINDSNAP
+                                            }
+                                            onHostDuel(gameType)
+                                        } else {
+                                            when (id) {
+                                                "sudoku" -> onPlaySudokuSolo(SudokuSize.CLASSIC_9X9, SudokuDifficulty.HARD)
+                                                "cross_math" -> onPlayCrossMath()
+                                                "kenken" -> onPlayKenKen()
+                                                else -> onPlayMindsnap()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
+}
 }
 
 /**
@@ -294,556 +673,6 @@ fun LocalLinkScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SudokuStatusTopBar(
-    progressionState: ProgressionState,
-    onOpenVaultShop: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(SplitSignalColors.CardSlate)
-            .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = "SUDOKU DUEL",
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                letterSpacing = 1.4.sp,
-                color = SplitSignalColors.TextPrimary,
-                maxLines = 1,
-            )
-            Text(
-                text = "Elo ${progressionState.elo} · ${StreakTier.forDays(progressionState.streakDays).label}",
-                style = MaterialTheme.typography.bodySmall,
-                color = SplitSignalColors.TextSecondary,
-                maxLines = 1,
-            )
-        }
-
-        FlowRow(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(SplitSignalColors.BgObsidian)
-                .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(10.dp))
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            StatusMetricChip(
-                icon = Icons.Rounded.LocalFireDepartment,
-                iconTint = StreakAmber,
-                value = "${progressionState.streakDays}d",
-                onClick = null,
-            )
-            StatusMetricChip(
-                icon = Icons.Rounded.MonetizationOn,
-                iconTint = CoinGold,
-                value = "${progressionState.coins}",
-                onClick = onOpenVaultShop,
-            )
-            StatusMetricChip(
-                icon = Icons.Rounded.Bolt,
-                iconTint = SplitSignalColors.AccentEmerald,
-                value = "${progressionState.xp}",
-                onClick = null,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatusMetricChip(
-    icon: ImageVector,
-    iconTint: Color,
-    value: String,
-    onClick: (() -> Unit)?,
-) {
-    val baseModifier = Modifier
-        .clip(RoundedCornerShape(6.dp))
-        .let { mod ->
-            if (onClick != null) {
-                mod
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(role = Role.Button, onClick = onClick)
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-            } else {
-                mod.padding(horizontal = 2.dp, vertical = 2.dp)
-            }
-        }
-
-    Row(
-        modifier = baseModifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(15.dp),
-        )
-        Text(
-            text = value,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            color = SplitSignalColors.TextPrimary,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun DailySprintHeroCard(
-    progressionState: ProgressionState,
-    onPlayDailySprint: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tier = StreakTier.forDays(progressionState.streakDays)
-    val filledSegments = if (progressionState.dailyCompletedToday) {
-        10
-    } else {
-        (progressionState.streakDays % 10).let { mod ->
-            if (mod == 0 && progressionState.streakDays > 0) 9 else mod
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(SplitSignalColors.CardSlate)
-            .border(1.dp, SplitSignalColors.AccentEmerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "DAILY SPRINT",
-                style = MaterialTheme.typography.labelSmall,
-                color = SplitSignalColors.AccentEmerald,
-            )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(SplitSignalColors.BgObsidian)
-                    .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = "${tier.label} · ${progressionState.streakFreezes} Freeze",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SplitSignalColors.TextSecondary,
-                )
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (progressionState.dailyCompletedToday) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = SplitSignalColors.AccentEmerald,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            Text(
-                text = if (progressionState.dailyCompletedToday) {
-                    "Daily Sprint Complete ✓"
-                } else {
-                    "Solve 1 board to keep ${progressionState.streakDays}d streak"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                color = if (progressionState.dailyCompletedToday) {
-                    SplitSignalColors.AccentEmerald
-                } else {
-                    SplitSignalColors.TextPrimary
-                },
-            )
-        }
-
-        SegmentedProgressBar(
-            filledSegments = filledSegments,
-            totalSegments = 10,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        HubPrimaryButton(
-            label = "PLAY DAILY SPRINT (6×6)",
-            onClick = onPlayDailySprint,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun SegmentedProgressBar(
-    filledSegments: Int,
-    totalSegments: Int,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(SplitSignalColors.BgObsidian)
-            .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(8.dp))
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (segment in 0 until totalSegments) {
-            val isFilled = segment < filledSegments
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        if (isFilled) {
-                            SplitSignalColors.AccentEmerald
-                        } else {
-                            SplitSignalColors.TileSurface
-                        },
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun WifiRaceCard(
-    onHostRace: () -> Unit,
-    onJoinRace: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(SplitSignalColors.CardSlate)
-            .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(14.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "1v1 LOCAL WI-FI RACE",
-                style = MaterialTheme.typography.labelSmall,
-                color = SplitSignalColors.AccentEmerald,
-            )
-            Icon(
-                imageVector = Icons.Rounded.Wifi,
-                contentDescription = null,
-                tint = SplitSignalColors.AccentEmerald,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Same board · Live opponent progress bar",
-                style = MaterialTheme.typography.titleMedium,
-                color = SplitSignalColors.TextPrimary,
-            )
-            Text(
-                text = "Auto-discovery on local Wi-Fi · Ink sabotage every 15 cells",
-                style = MaterialTheme.typography.bodySmall,
-                color = SplitSignalColors.TextSecondary,
-            )
-        }
-
-        HorizontalDivider(color = SplitSignalColors.BorderHairline, thickness = 1.dp)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            HubPrimaryButton(
-                label = "HOST RACE",
-                onClick = onHostRace,
-                modifier = Modifier.weight(1f),
-            )
-            HubSecondaryButton(
-                label = "JOIN RACE",
-                onClick = onJoinRace,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SoloPracticeAndVaultCard(
-    progressionState: ProgressionState,
-    selectedDifficulty: SudokuDifficulty,
-    onSelectDifficulty: (SudokuDifficulty) -> Unit,
-    onPlaySolo: (SudokuSize, SudokuDifficulty) -> Unit,
-    onOpenShop: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(SplitSignalColors.CardSlate)
-            .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(14.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "SOLO PRACTICE & VAULT",
-                style = MaterialTheme.typography.labelSmall,
-                color = SplitSignalColors.AccentEmerald,
-            )
-            Text(
-                text = "${progressionState.hintTokens} Hints · ${progressionState.solvedCount} Solved",
-                style = MaterialTheme.typography.bodySmall,
-                color = SplitSignalColors.TextSecondary,
-            )
-        }
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (difficulty in SudokuDifficulty.entries) {
-                HubPillButton(
-                    label = difficulty.label,
-                    accentColor = SplitSignalColors.AccentEmerald,
-                    isProminent = selectedDifficulty == difficulty,
-                    onClick = { onSelectDifficulty(difficulty) },
-                )
-            }
-        }
-
-        HorizontalDivider(color = SplitSignalColors.BorderHairline, thickness = 1.dp)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HubSecondaryButton(
-                label = "6×6 Sprint",
-                onClick = { onPlaySolo(SudokuSize.SPRINT_6X6, selectedDifficulty) },
-                modifier = Modifier.weight(1f),
-            )
-            HubSecondaryButton(
-                label = "9×9 Classic",
-                onClick = { onPlaySolo(SudokuSize.CLASSIC_9X9, selectedDifficulty) },
-                modifier = Modifier.weight(1f),
-            )
-            VaultShopButton(
-                onClick = onOpenShop,
-                modifier = Modifier.weight(0.85f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun VaultShopButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.55f)),
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = CoinGold.copy(alpha = 0.1f),
-            contentColor = CoinGold,
-        ),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
-        modifier = modifier.pointerHoverIcon(PointerIcon.Hand),
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Storefront,
-            contentDescription = null,
-            tint = CoinGold,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(modifier = Modifier.size(5.dp))
-        Text(
-            text = "Shop",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = CoinGold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun OtherCoopGamesSection(
-    isWide: Boolean,
-    onPlayMathSolo: () -> Unit,
-    onHostMathCoop: () -> Unit,
-    onPlayBattleshipAi: () -> Unit,
-    onHostBattleshipCoop: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(SplitSignalColors.CardSlate)
-            .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(14.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(role = Role.Button) { expanded = !expanded }
-                .padding(vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "Other Co-op Games",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = SplitSignalColors.TextPrimary,
-                )
-                Text(
-                    text = "Math Deduction · Tactical Battleship",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SplitSignalColors.TextSecondary,
-                )
-            }
-            Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "Collapse other games" else "Expand other games",
-                tint = SplitSignalColors.TextSecondary,
-            )
-        }
-
-        AnimatedVisibility(visible = expanded) {
-            if (isWide) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SecondaryCoopGameCard(
-                        codeLabel = "CO-OP MATH DEDUCTION",
-                        description = "3×3 Grid · Asymmetric Clues",
-                        primaryActionLabel = "2-Device",
-                        secondaryActionLabel = "Play Solo",
-                        onPrimaryAction = onHostMathCoop,
-                        onSecondaryAction = onPlayMathSolo,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecondaryCoopGameCard(
-                        codeLabel = "TACTICAL BATTLESHIP",
-                        description = "6×6 Fleet Duel · Sonar Scans",
-                        primaryActionLabel = "2-Device",
-                        secondaryActionLabel = "vs. Smart AI",
-                        onPrimaryAction = onHostBattleshipCoop,
-                        onSecondaryAction = onPlayBattleshipAi,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryCoopGameCard(
-                        codeLabel = "CO-OP MATH DEDUCTION",
-                        description = "3×3 Grid · Asymmetric Clues",
-                        primaryActionLabel = "2-Device",
-                        secondaryActionLabel = "Play Solo",
-                        onPrimaryAction = onHostMathCoop,
-                        onSecondaryAction = onPlayMathSolo,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    SecondaryCoopGameCard(
-                        codeLabel = "TACTICAL BATTLESHIP",
-                        description = "6×6 Fleet Duel · Sonar Scans",
-                        primaryActionLabel = "2-Device",
-                        secondaryActionLabel = "vs. Smart AI",
-                        onPrimaryAction = onHostBattleshipCoop,
-                        onSecondaryAction = onPlayBattleshipAi,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SecondaryCoopGameCard(
-    codeLabel: String,
-    description: String,
-    primaryActionLabel: String,
-    secondaryActionLabel: String,
-    onPrimaryAction: () -> Unit,
-    onSecondaryAction: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(SplitSignalColors.BgObsidian)
-            .border(1.dp, SplitSignalColors.BorderHairline, RoundedCornerShape(10.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = codeLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = SplitSignalColors.AccentSand,
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = SplitSignalColors.TextSecondary,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HubSecondaryButton(
-                label = secondaryActionLabel,
-                onClick = onSecondaryAction,
-                modifier = Modifier.weight(1f),
-            )
-            HubPrimaryButton(
-                label = primaryActionLabel,
-                onClick = onPrimaryAction,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
 
 @Composable
 private fun HostRoomPanel(
@@ -1239,12 +1068,12 @@ private fun DiscoveredRoomCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "●",
+                    text = "â—",
                     fontSize = 11.sp,
                     color = SplitSignalColors.AccentEmerald,
                 )
                 Text(
-                    text = "${room.roomCode} · ${room.gameType.displayName}",
+                    text = "${room.roomCode} Â· ${room.gameType.displayName}",
                     style = MaterialTheme.typography.titleSmall,
                     color = SplitSignalColors.TextPrimary,
                     maxLines = 1,
@@ -1371,7 +1200,6 @@ private fun GameTypeToggleRow(
     onSelectGameType: (GameType) -> Unit,
 ) {
     val duelModes = listOf(
-        GameType.TRIATHLON,
         GameType.CROSS_MATH,
         GameType.MINDSNAP,
         GameType.MEMORY_MATRIX,
@@ -1379,8 +1207,6 @@ private fun GameTypeToggleRow(
         GameType.KENKEN,
         GameType.SUDOKU_6X6,
         GameType.SUDOKU_9X9,
-        GameType.MATH,
-        GameType.BATTLESHIP,
     )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1421,7 +1247,7 @@ private fun LinkRoleToggleRow(
                 color = SplitSignalColors.TextSecondary,
             )
             Text(
-                text = "Same board · Live progress bar",
+                text = "Same board Â· Live progress bar",
                 style = MaterialTheme.typography.labelMedium,
                 color = SplitSignalColors.AccentEmerald,
             )
@@ -1471,28 +1297,47 @@ private fun HubPillButton(
     val isHovered = interactionSource.collectIsHoveredAsState().value
     val isFocused = interactionSource.collectIsFocusedAsState().value
 
-    val bgColor = when {
-        isProminent -> accentColor.copy(alpha = if (isHovered) 0.24f else 0.16f)
-        isHovered -> SplitSignalColors.TileSurface
-        else -> SplitSignalColors.BgObsidian
+    val shape = RoundedCornerShape(8.dp)
+    val backgroundBrush = if (isProminent) {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFF6875E8),
+                Color(0xFF5460D1),
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                if (isHovered) Color(0xFF282C34) else Color(0xFF202328),
+                if (isHovered) Color(0xFF1E2126) else Color(0xFF15171A),
+            )
+        )
     }
-    val borderColor = when {
-        isFocused -> SplitSignalColors.AccentEmerald
-        isProminent -> accentColor.copy(alpha = 0.7f)
-        isHovered -> SplitSignalColors.AccentSand.copy(alpha = 0.5f)
-        else -> SplitSignalColors.BorderHairline
+
+    val borderBrush = if (isProminent) {
+        Brush.verticalGradient(
+            listOf(
+                Color(0x80FFFFFF),
+                Color(0x265460D1),
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                if (isHovered) Color(0x4DFFFFFF) else Color(0x33FFFFFF),
+                Color(0x0DFFFFFF),
+            )
+        )
     }
-    val textColor = when {
-        isProminent -> accentColor
-        isHovered -> SplitSignalColors.TextPrimary
-        else -> SplitSignalColors.TextSecondary
-    }
+
+    val textColor = if (isProminent) Color.White else SplitSignalColors.TextPrimary
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(bgColor)
-            .border(if (isFocused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(8.dp))
+            .height(34.dp)
+            .clip(shape)
+            .background(backgroundBrush)
+            .border(1.dp, borderBrush, shape)
             .hoverable(interactionSource = interactionSource)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
@@ -1501,12 +1346,61 @@ private fun HubPillButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isProminent) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = textColor,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun HubSegmentPill(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered = interactionSource.collectIsHoveredAsState().value
+    val shape = RoundedCornerShape(8.dp)
+
+    val bg = when {
+        isSelected -> Color(0xFF282C34)
+        isHovered -> Color(0xFF1E2126)
+        else -> Color(0xFF141619)
+    }
+    val border = if (isSelected) SplitSignalColors.BorderFocus else SplitSignalColors.BorderSubtle
+    val textColor = if (isSelected) Color.White else SplitSignalColors.TextSecondary
+
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .hoverable(interactionSource = interactionSource)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 12.sp,
+            ),
             color = textColor,
             maxLines = 1,
         )
@@ -1575,403 +1469,4 @@ private fun HubSecondaryButton(
     }
 }
 
-@Composable
-private fun MatiksTopStatusPill(
-    progressionState: ProgressionState,
-    onOpenStatsProfile: () -> Unit,
-    onOpenVaultShop: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LinearCard(
-        modifier = modifier,
-        contentPadding = 14.dp,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "SplitSignal",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = SplitSignalColors.TextPrimary,
-                )
-                Text(
-                    text = "${progressionState.streakDays}d Streak · ${progressionState.coins} Coins · ${progressionState.elo} Elo",
-                    style = LinearTextStyles.TabularLabel.copy(fontSize = 12.sp),
-                    color = SplitSignalColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MatiksChipButton(
-                    label = progressionState.league.title.substringBefore(" "),
-                    accentColor = SplitSignalColors.AccentIndigo,
-                    onClick = onOpenStatsProfile,
-                )
-                MatiksChipButton(
-                    label = "Vault",
-                    accentColor = SplitSignalColors.AccentAmber,
-                    onClick = onOpenVaultShop,
-                )
-            }
-        }
-    }
-}
 
-@Composable
-private fun DailyWorkoutHeroCard(
-    progressionState: ProgressionState,
-    onStartWorkout: () -> Unit,
-    onPlayDailySudoku: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val steps = listOf("Cross Math", "Math Maze", "KenKen", "Mindsnap")
-    val completed = progressionState.dailyStepsCompleted.coerceIn(0, 4)
-    val closureTarget = (0.25f + (completed / 4f) * 0.75f).coerceIn(0.25f, 1f)
-    val closureSweep by animateFloatAsState(
-        targetValue = closureTarget,
-        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-        label = "GestaltClosureSweep",
-    )
-    val closurePercent = (closureTarget * 100f).toInt()
-    val streakDays = progressionState.streakDays
-    val tier1Unlocked = streakDays >= 7
-    val tier2Unlocked = streakDays >= 30
-
-    LinearCard(
-        modifier = modifier,
-        borderColor = SplitSignalColors.BorderFocus,
-        contentPadding = 16.dp,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Gestalt Closure Ring (25% Goal Gradient baseline -> 100%)
-                Box(
-                    modifier = Modifier.size(58.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawArc(
-                            color = SplitSignalColors.SurfaceTile,
-                            startAngle = -90f,
-                            sweepAngle = 360f,
-                            useCenter = false,
-                            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                        drawArc(
-                            color = if (completed >= 4) {
-                                SplitSignalColors.AccentEmerald
-                            } else {
-                                SplitSignalColors.AccentIndigo
-                            },
-                            startAngle = -90f,
-                            sweepAngle = 360f * closureSweep,
-                            useCenter = false,
-                            style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
-                        )
-                    }
-                    Text(
-                        text = "$closurePercent%",
-                        style = LinearTextStyles.TabularDigit.copy(fontSize = 12.sp),
-                        color = if (completed >= 4) SplitSignalColors.AccentEmerald else SplitSignalColors.TextPrimary,
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "DAILY WORKOUT",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SplitSignalColors.AccentIndigo,
-                    )
-                    Text(
-                        text = if (progressionState.dailyCompletedToday) "Daily Loop Complete ✓" else "4-Step Brain Workout ($completed/4)",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = SplitSignalColors.TextPrimary,
-                    )
-                }
-            }
-            MatiksChipButton(
-                label = "6×6 Daily",
-                accentColor = SplitSignalColors.AccentAmber,
-                onClick = onPlayDailySudoku,
-            )
-        }
-
-        // Diamond Tier 1 (7d) & Tier 2 (30d) streak milestone indicator
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (tier1Unlocked) {
-                            SplitSignalColors.AccentEmerald.copy(alpha = 0.14f)
-                        } else {
-                            SplitSignalColors.SurfaceTile
-                        },
-                    )
-                    .border(
-                        1.dp,
-                        if (tier1Unlocked) SplitSignalColors.AccentEmerald.copy(alpha = 0.5f) else SplitSignalColors.BorderSubtle,
-                        RoundedCornerShape(8.dp),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = if (tier1Unlocked) {
-                        "Diamond Tier 1 (7d) ✓"
-                    } else {
-                        "Diamond Tier 1 (7d) · ${streakDays.coerceAtMost(7)}/7d"
-                    },
-                    style = LinearTextStyles.TabularLabel.copy(fontSize = 11.sp),
-                    color = if (tier1Unlocked) SplitSignalColors.AccentEmerald else SplitSignalColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (tier2Unlocked) {
-                            SplitSignalColors.AccentIndigo.copy(alpha = 0.18f)
-                        } else {
-                            SplitSignalColors.SurfaceTile
-                        },
-                    )
-                    .border(
-                        1.dp,
-                        if (tier2Unlocked) SplitSignalColors.AccentIndigo.copy(alpha = 0.6f) else SplitSignalColors.BorderSubtle,
-                        RoundedCornerShape(8.dp),
-                    )
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    text = if (tier2Unlocked) {
-                        "Tier 2 (30d) ✓"
-                    } else {
-                        "Tier 2 (30d) · ${streakDays.coerceAtMost(30)}/30d"
-                    },
-                    style = LinearTextStyles.TabularLabel.copy(fontSize = 11.sp),
-                    color = if (tier2Unlocked) SplitSignalColors.AccentIndigo else SplitSignalColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            steps.forEachIndexed { idx, label ->
-                val done = idx < completed
-                val current = idx == completed && !progressionState.dailyCompletedToday
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            when {
-                                done -> SplitSignalColors.AccentEmerald.copy(alpha = 0.16f)
-                                current -> SplitSignalColors.AccentIndigo.copy(alpha = 0.16f)
-                                else -> SplitSignalColors.BgCanvas
-                            },
-                        )
-                        .border(
-                            1.dp,
-                            when {
-                                done -> SplitSignalColors.AccentEmerald
-                                current -> SplitSignalColors.AccentIndigo
-                                else -> SplitSignalColors.BorderSubtle
-                            },
-                            RoundedCornerShape(8.dp),
-                        )
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (done) "✓ $label" else label,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (done) SplitSignalColors.AccentEmerald else SplitSignalColors.TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
-        Button(
-            onClick = onStartWorkout,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = SplitSignalColors.AccentIndigo,
-                contentColor = SplitSignalColors.TextPrimary,
-            ),
-        ) {
-            Text(
-                text = when {
-                    progressionState.dailyCompletedToday -> "Replay Workout"
-                    completed > 0 -> "Continue Workout (${completed + 1}/4)"
-                    else -> "Start Workout"
-                },
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LocalArenaDuelCard(
-    onHostDuel: (GameType) -> Unit,
-    onJoinRoom: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var selectedDuelMode by remember { mutableStateOf(GameType.TRIATHLON) }
-    val arenaModes = listOf(
-        GameType.TRIATHLON,
-        GameType.CROSS_MATH,
-        GameType.MINDSNAP,
-        GameType.MEMORY_MATRIX,
-        GameType.SUDOKU_6X6,
-        GameType.MATH_MAZE,
-        GameType.KENKEN,
-    )
-
-    LinearCard(
-        modifier = modifier,
-        contentPadding = 16.dp,
-    ) {
-        Text(
-            text = "1V1 LOCAL DUEL",
-            style = MaterialTheme.typography.labelSmall,
-            color = SplitSignalColors.TextSecondary,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            arenaModes.forEach { mode ->
-                HubPillButton(
-                    label = mode.displayName,
-                    accentColor = SplitSignalColors.AccentIndigo,
-                    isProminent = selectedDuelMode == mode,
-                    onClick = { selectedDuelMode = mode },
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                onClick = { onHostDuel(selectedDuelMode) },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SplitSignalColors.AccentIndigo,
-                    contentColor = SplitSignalColors.TextPrimary,
-                ),
-            ) {
-                Text("Host Duel", fontWeight = FontWeight.SemiBold)
-            }
-            HubSecondaryButton(
-                label = "Join Nearby",
-                onClick = onJoinRoom,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SixModesGridSection(
-    isWide: Boolean,
-    onPlayCrossMath: () -> Unit,
-    onPlayMathMaze: () -> Unit,
-    onPlayKenKen: () -> Unit,
-    onPlayMiniSudoku: () -> Unit,
-    onPlayMemoryMatrix: () -> Unit,
-    onPlayMindsnap: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val entries = listOf(
-        Triple("Cross Math", "3×3 arithmetic crossword", onPlayCrossMath),
-        Triple("Math Maze", "Pathfind to target sum", onPlayMathMaze),
-        Triple("KenKen", "4×4 arithmetic cages", onPlayKenKen),
-        Triple("Mini Sudoku", "6×6 speed grid", onPlayMiniSudoku),
-        Triple("Memory Matrix", "2.0s flash & recall", onPlayMemoryMatrix),
-        Triple("Mindsnap Blitz", "60s rapid combo drill", onPlayMindsnap),
-    )
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = "PUZZLE MODES",
-            style = MaterialTheme.typography.labelSmall,
-            color = SplitSignalColors.TextSecondary,
-        )
-        val cols = if (isWide) 3 else 2
-        entries.chunked(cols).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                rowItems.forEach { (title, subtitle, onClick) ->
-                    TactileTile(
-                        onClick = onClick,
-                        backgroundColor = SplitSignalColors.SurfaceCard,
-                        cornerRadius = 14.dp,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = SplitSignalColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = SplitSignalColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                if (rowItems.size < cols) {
-                    repeat(cols - rowItems.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}

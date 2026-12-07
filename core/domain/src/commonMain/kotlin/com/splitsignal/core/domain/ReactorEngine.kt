@@ -332,8 +332,8 @@ class ReactorEngine(
                 is SyncPacket.FileTransferDecision,
                 is SyncPacket.FileTransferProgress,
                 is SyncPacket.GameInvite,
-                is SyncPacket.GameInviteResponse,
-                -> current
+                is SyncPacket.GameInviteResponse -> current
+                else -> current
             }
         }
 

@@ -2,6 +2,7 @@
 
 **Offline-first Kotlin Multiplatform (KMP) P2P tactical puzzle & arcade arena** running on **Android**, **Desktop (JVM)**, and **Web (WasmJs)** from a single shared codebase.
 
+- **Live Web App (WasmJs):** https://splitsignal-5b6fa.web.app
 - **Demo Video:** [`docs/media/splitsignal-demo.mp4`](docs/media/splitsignal-demo.mp4)
 - **Releases (APK, AAB, Desktop, WasmJS):** [GitHub Releases](https://github.com/l1khith/xyzunkonw/releases)
 - **License:** [Apache-2.0](LICENSE)

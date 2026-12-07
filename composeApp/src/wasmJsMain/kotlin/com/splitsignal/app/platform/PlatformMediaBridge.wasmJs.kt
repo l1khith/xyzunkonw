@@ -2,6 +2,7 @@ package com.splitsignal.app.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
 import com.splitsignal.core.domain.PlatformFileHandle
 
 /**
@@ -14,6 +15,12 @@ actual class PlatformMediaBridge {
     actual fun pickDirectory(onPicked: (String?) -> Unit) {
         onPicked(null)
     }
+
+    actual fun openFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
+        onResult("Opening files is not supported in browser")
+    }
+
+    actual suspend fun loadImageBitmap(filePath: String): ImageBitmap? = null
 
     actual fun shareFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
         onResult("Sharing not supported in browser")
@@ -37,3 +44,7 @@ actual class PlatformMediaBridge {
  */
 @Composable
 actual fun rememberPlatformMediaBridge(): PlatformMediaBridge = remember { PlatformMediaBridge() }
+
+actual fun formatLocalTime(timestampMs: Long): String = ""
+
+actual fun formatChatDaySeparator(timestampMs: Long): String = ""

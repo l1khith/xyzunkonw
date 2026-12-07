@@ -95,6 +95,7 @@ sealed interface SyncPacket {
         val gameType: GameType,
         val isTriathlon: Boolean = false,
         val roundIndex: Int = 0,
+        val matchDifficulty: Float = 0.5f,
     ) : SyncPacket
 
     @Serializable
@@ -108,10 +109,16 @@ sealed interface SyncPacket {
     ) : SyncPacket
 
     @Serializable
+    data class BlockStackGarbage(
+        val lines: Int,
+    ) : SyncPacket
+
+    @Serializable
     data class TriathlonRoundAdvance(
         val nextRoundIndex: Int,
         val nextGameType: GameType,
         val nextSeed: UInt,
+        val matchDifficulty: Float = 0.5f,
     ) : SyncPacket
 
     @Serializable
@@ -180,5 +187,18 @@ sealed interface SyncPacket {
         val inviteId: String,
         val accepted: Boolean,
         val fromUserId: String,
+    ) : SyncPacket
+
+    @Serializable
+    data class CheckersMove(
+        val fromRow: Int,
+        val fromCol: Int,
+        val toRow: Int,
+        val toCol: Int,
+    ) : SyncPacket
+
+    @Serializable
+    data class CheckersRestart(
+        val startingSideName: String = "LIGHT",
     ) : SyncPacket
 }

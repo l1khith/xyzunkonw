@@ -4,6 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
@@ -13,9 +17,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import com.splitsignal.core.domain.PlatformFileHandle
 import com.splitsignal.core.network.StreamableFileHandle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -43,15 +52,76 @@ actual class PlatformMediaBridge internal constructor(
         launchDirectoryPicker(onPicked)
     }
 
-    actual fun shareFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
-        val shareOutcome = runCatching {
-            val uri = if (filePath.startsWith("content://")) {
-                Uri.parse(filePath)
+    private fun resolveReadableUri(filePath: String): Uri {
+        return if (filePath.startsWith("content://")) {
+            Uri.parse(filePath)
+        } else {
+            val file = File(filePath)
+            require(file.exists()) { "File does not exist: $filePath" }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }
+    }
+
+    actual fun openFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
+        val openOutcome = runCatching {
+            val uri = resolveReadableUri(filePath)
+            val resolvedMime = mimeType.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                ?: context.contentResolver.getType(uri)
+                ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, resolvedMime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+        if (openOutcome.isSuccess) {
+            onResult("Opened file")
+        } else {
+            onResult(openOutcome.exceptionOrNull()?.message ?: "No app available to open this file")
+        }
+    }
+
+    actual suspend fun loadImageBitmap(filePath: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            fun openStream(): InputStream? = if (filePath.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(filePath))
             } else {
                 val file = File(filePath)
-                require(file.exists()) { "File does not exist: $filePath" }
-                Uri.fromFile(file)
+                if (file.exists() && file.isFile) FileInputStream(file) else null
             }
+
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            openStream()?.use { BitmapFactory.decodeStream(it, null, boundsOpts) } ?: return@withContext null
+            val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            var sampleSize = 1
+            while (maxDim / sampleSize > 1280) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bitmap = openStream()?.use { BitmapFactory.decodeStream(it, null, decodeOpts) } ?: return@withContext null
+            val rotation = runCatching {
+                openStream()?.use { stream ->
+                    when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                } ?: 0f
+            }.getOrDefault(0f)
+            val oriented = if (rotation != 0f) {
+                val matrix = Matrix().apply { postRotate(rotation) }
+                Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            } else {
+                bitmap
+            }
+            oriented.asImageBitmap()
+        }.getOrNull()
+    }
+
+    actual fun shareFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
+        val shareOutcome = runCatching {
+            val uri = resolveReadableUri(filePath)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType.ifBlank { "*/*" }
                 putExtra(Intent.EXTRA_STREAM, uri)
@@ -238,4 +308,28 @@ actual fun rememberPlatformMediaBridge(): PlatformMediaBridge {
     }
 
     return bridge
+}
+
+actual fun formatLocalTime(timestampMs: Long): String {
+    if (timestampMs <= 0L) return ""
+    return java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+        .format(java.util.Date(timestampMs))
+}
+
+actual fun formatChatDaySeparator(timestampMs: Long): String {
+    if (timestampMs <= 0L) return ""
+    val targetCal = java.util.Calendar.getInstance().apply { timeInMillis = timestampMs }
+    val todayCal = java.util.Calendar.getInstance()
+    val yesterdayCal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+    fun sameDay(a: java.util.Calendar, b: java.util.Calendar) =
+        a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) &&
+            a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    return when {
+        sameDay(targetCal, todayCal) -> "Today"
+        sameDay(targetCal, yesterdayCal) -> "Yesterday"
+        targetCal.get(java.util.Calendar.YEAR) == todayCal.get(java.util.Calendar.YEAR) ->
+            java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(targetCal.time)
+        else ->
+            java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault()).format(targetCal.time)
+    }
 }

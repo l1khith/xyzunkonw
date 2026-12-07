@@ -5,6 +5,7 @@ import com.splitsignal.core.domain.LanDiscovery
 import com.splitsignal.core.domain.LocalIpProvider
 import com.splitsignal.core.domain.LocalStorageProvider
 import com.splitsignal.core.domain.TransportFactory
+import com.splitsignal.core.domain.telemetry.TelemetryBlobUploader
 import java.io.File
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -21,4 +22,5 @@ actual val networkModule: Module = module {
         )
     }
     single<LanDiscovery> { JvmLanDiscovery(get()) }
+    single<TelemetryBlobUploader> { FirebaseStorageRestUploader() }
 }

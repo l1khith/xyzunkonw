@@ -1,7 +1,12 @@
 package com.splitsignal.app.ui.design
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -449,17 +454,17 @@ fun SsBottomNav(
         Surface(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .height(64.dp),
-            shape = RoundedCornerShape(50),
-            color = SsColors.SurfaceCard,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, SsColors.BorderSubtle),
+                .height(60.dp),
+            shape = CircleShape,
+            color = Color(0xEB14161A),
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, Color(0x26FFFFFF)),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { item ->
@@ -477,8 +482,8 @@ fun SsBottomNav(
                 containerColor = Color(0xFF5E6AD2),
                 contentColor = Color.White,
                 elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 6.dp,
-                    pressedElevation = 10.dp,
+                    defaultElevation = 10.dp,
+                    pressedElevation = 14.dp,
                 ),
             ) {
                 SsIcon(
@@ -495,7 +500,7 @@ fun SsBottomNav(
 @Composable
 private fun FloatingNavPillItem(item: SsNavItem) {
     val backgroundColor by animateColorAsState(
-        targetValue = if (item.selected) Color(0x24FFFFFF) else Color.Transparent,
+        targetValue = if (item.selected) Color(0x28FFFFFF) else Color.Transparent,
         animationSpec = tween(durationMillis = 200),
         label = "navItemBg",
     )
@@ -505,21 +510,39 @@ private fun FloatingNavPillItem(item: SsNavItem) {
         label = "navItemTint",
     )
 
-    Box(
+    Row(
         modifier = Modifier
-            .size(48.dp)
+            .height(44.dp)
             .clip(CircleShape)
             .background(backgroundColor)
             .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(role = Role.Tab, onClick = item.onClick),
-        contentAlignment = Alignment.Center,
+            .clickable(role = Role.Tab, onClick = item.onClick)
+            .padding(horizontal = if (item.selected) 16.dp else 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         SsIcon(
             icon = item.icon,
             contentDescription = item.label,
             tint = tint,
-            iconSize = 24.dp,
+            iconSize = 22.dp,
         )
+        AnimatedVisibility(
+            visible = item.selected,
+            enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
+            exit = fadeOut(tween(120)) + shrinkHorizontally(tween(160)),
+        ) {
+            Text(
+                text = item.label,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                ),
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

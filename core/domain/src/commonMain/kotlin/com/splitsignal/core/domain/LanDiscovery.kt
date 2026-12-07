@@ -17,9 +17,12 @@ enum class GameType(
     SUDOKU_9X9("SDK9", "Classic Sudoku 9×9"),
     MEMORY_MATRIX("MEMX", "Memory Matrix"),
     MINDSNAP("SNAP", "Mindsnap Blitz"),
+    BLOCK_STACK("BLKS", "Block Stack"),
+    GRID_FIT("GFIT", "Grid Fit"),
     TRIATHLON("TRIA", "3-Round Triathlon"),
     MATH("MATH", "Math Deduction"),
     BATTLESHIP("SHIP", "Tactical Battleship"),
+    CHECKERS("CHKR", "Checkers"),
     ;
 
     companion object {

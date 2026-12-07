@@ -4,12 +4,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.splitsignal.core.domain.PlatformFileHandle
 import com.splitsignal.core.network.StreamableFileHandle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Image as SkiaImage
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -73,30 +76,59 @@ actual class PlatformMediaBridge internal constructor(
         }
     }
 
-    actual fun shareFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
-        val opened = runCatching {
-            val file = File(filePath)
-            val folder = if (file.exists()) (file.parentFile ?: file) else null
-            if (folder != null && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-                Desktop.getDesktop().open(folder)
-                folder.absolutePath
-            } else {
-                null
+    actual fun openFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = File(filePath)
+                    require(file.exists()) { "File not found: $filePath" }
+                    if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                        Desktop.getDesktop().open(file)
+                        "Opened ${file.name}"
+                    } else {
+                        error("Desktop open action unsupported")
+                    }
+                }
             }
-        }.getOrNull()
-
-        if (opened != null) {
-            onResult("Opened folder: $opened")
-            return
+            onResult(outcome.getOrElse { it.message ?: "Unable to open file" })
         }
+    }
 
-        val copied = runCatching {
-            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(filePath), null)
-        }.isSuccess
-        if (copied) {
-            onResult("Path copied to clipboard: $filePath")
-        } else {
-            onResult("Unable to share file")
+    actual suspend fun loadImageBitmap(filePath: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val file = File(filePath)
+            if (!file.exists() || !file.isFile || file.length() <= 0L || file.length() > 15_000_000L) {
+                return@withContext null
+            }
+            val bytes = file.readBytes()
+            SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
+        }.getOrNull()
+    }
+
+    actual fun shareFile(filePath: String, mimeType: String, onResult: (String) -> Unit) {
+        scope.launch {
+            val message = withContext(Dispatchers.IO) {
+                val opened = runCatching {
+                    val file = File(filePath)
+                    val folder = if (file.exists()) (file.parentFile ?: file) else null
+                    if (folder != null && Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                        Desktop.getDesktop().open(folder)
+                        folder.absolutePath
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+
+                if (opened != null) {
+                    "Opened folder: $opened"
+                } else {
+                    val copied = runCatching {
+                        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(filePath), null)
+                    }.isSuccess
+                    if (copied) "Path copied to clipboard: $filePath" else "Unable to share file"
+                }
+            }
+            onResult(message)
         }
     }
 
@@ -265,4 +297,23 @@ actual fun rememberPlatformMediaBridge(): PlatformMediaBridge {
         }
     }
     return bridge
+}
+
+actual fun formatLocalTime(timestampMs: Long): String {
+    if (timestampMs <= 0L) return ""
+    return java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+        .format(java.util.Date(timestampMs))
+}
+
+actual fun formatChatDaySeparator(timestampMs: Long): String {
+    if (timestampMs <= 0L) return ""
+    val zone = java.time.ZoneId.systemDefault()
+    val targetDate = java.time.Instant.ofEpochMilli(timestampMs).atZone(zone).toLocalDate()
+    val today = java.time.LocalDate.now(zone)
+    return when {
+        targetDate == today -> "Today"
+        targetDate == today.minusDays(1) -> "Yesterday"
+        targetDate.year == today.year -> targetDate.format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
+        else -> targetDate.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy"))
+    }
 }

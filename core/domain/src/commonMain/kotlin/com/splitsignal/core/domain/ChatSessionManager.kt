@@ -41,6 +41,7 @@ data class FileTransferItem(
     val speedBytesPerSec: Long = 0L,
     val savedPath: String? = null,
     val errorMessage: String? = null,
+    val timestampMs: Long = 0L,
 )
 
 /**
@@ -53,6 +54,7 @@ data class ChatSessionUiState(
     val messages: List<ChatMessageRecord> = emptyList(),
     val peerIsTyping: Boolean = false,
     val incomingFriendRequests: List<SyncPacket.FriendRequest> = emptyList(),
+    val outgoingFriendRequestIds: Set<String> = emptySet(),
     val pendingGameInvite: SyncPacket.GameInvite? = null,
     val transfers: List<FileTransferItem> = emptyList(),
     val validationError: String? = null,
@@ -101,7 +103,23 @@ class ChatSessionManager(
 
         transportStateJob = scope.launch {
             transport.connectionState.collect { state ->
-                _uiState.update { it.copy(connectionState = state) }
+                _uiState.update { current ->
+                    val updatedTransfers = if (state == TransportConnectionState.DISCONNECTED || state == TransportConnectionState.ERROR) {
+                        val activePeerId = current.activePeer?.userId
+                        current.transfers.map { item ->
+                            if (item.peerUserId == activePeerId &&
+                                (item.status == TransferStatus.PENDING_OFFER || item.status == TransferStatus.TRANSFERRING)
+                            ) {
+                                item.copy(status = TransferStatus.FAILED, errorMessage = "Peer disconnected")
+                            } else {
+                                item
+                            }
+                        }
+                    } else {
+                        current.transfers
+                    }
+                    current.copy(connectionState = state, transfers = updatedTransfers)
+                }
             }
         }
         transportPacketsJob = scope.launch {
@@ -150,9 +168,9 @@ class ChatSessionManager(
     fun openSession(peer: DiscoveredPeer, transport: SyncTransport) {
         setActivePeer(peer)
         bindTransport(transport)
-        val lastMessage = identityStore.getChatHistory(peer.userId).lastOrNull()
+        val recentHistory = identityStore.getChatHistory(peer.userId).takeLast(5)
         val connectedText = "Connected via Local Wi-Fi"
-        if (lastMessage == null || !lastMessage.isSystemEvent || lastMessage.text != connectedText) {
+        if (recentHistory.none { it.isSystemEvent && it.text == connectedText }) {
             appendSystemMessage(peer.userId, connectedText)
         }
     }
@@ -253,10 +271,22 @@ class ChatSessionManager(
     }
 
     /**
+     * Marks [userId] as having an outgoing friend request in flight for UI feedback.
+     */
+    fun markFriendRequestSent(userId: String) {
+        _uiState.update { state ->
+            state.copy(outgoingFriendRequestIds = state.outgoingFriendRequestIds + userId)
+        }
+    }
+
+    /**
      * Sends a friend request to the connected peer.
      */
     suspend fun sendFriendRequest(targetPeer: DiscoveredPeer? = _uiState.value.activePeer) {
         if (targetPeer == null && activeTransport == null) return
+        if (targetPeer != null) {
+            markFriendRequestSent(targetPeer.userId)
+        }
         val self = identityStore.identity.value
         activeTransport?.send(
             SyncPacket.FriendRequest(
@@ -325,6 +355,8 @@ class ChatSessionManager(
             mimeType = file.mimeType,
             isOutgoing = true,
             status = TransferStatus.PENDING_OFFER,
+            savedPath = file.id,
+            timestampMs = nowMsProvider(),
         )
         _uiState.update { state ->
             state.copy(
@@ -509,10 +541,14 @@ class ChatSessionManager(
         _uiState.update { it.copy(peerIsTyping = packet.isTyping) }
     }
 
-    private fun handleIncomingFriendRequest(packet: SyncPacket.FriendRequest) {
+    private suspend fun handleIncomingFriendRequest(packet: SyncPacket.FriendRequest) {
         if (packet.fromUserId == identityStore.identity.value.userId) return
         if (identityStore.isFriend(packet.fromUserId)) {
             identityStore.addOrUpdateFriend(packet.fromUserId, packet.fromName, nowMsProvider())
+            return
+        }
+        if (packet.fromUserId in _uiState.value.outgoingFriendRequestIds) {
+            acceptFriendRequest(packet.fromUserId, packet.fromName)
             return
         }
         _uiState.update { state ->
@@ -531,6 +567,12 @@ class ChatSessionManager(
             displayName = packet.fromName,
             nowMs = nowMsProvider(),
         )
+        _uiState.update { state ->
+            state.copy(
+                outgoingFriendRequestIds = state.outgoingFriendRequestIds - packet.fromUserId,
+                incomingFriendRequests = state.incomingFriendRequests.filterNot { it.fromUserId == packet.fromUserId },
+            )
+        }
     }
 
     private fun handleIncomingGameInvite(packet: SyncPacket.GameInvite) {
@@ -559,6 +601,7 @@ class ChatSessionManager(
             mimeType = packet.mimeType,
             isOutgoing = false,
             status = TransferStatus.PENDING_OFFER,
+            timestampMs = nowMsProvider(),
         )
         _uiState.update { state ->
             if (state.transfers.any { it.transferId == packet.transferId }) {

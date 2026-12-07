@@ -66,6 +66,8 @@ import com.splitsignal.core.domain.ProgressionState
 import com.splitsignal.core.domain.TransferStatus
 import com.splitsignal.core.domain.UserIdentity
 import com.splitsignal.core.domain.formatByteSize
+import com.splitsignal.core.domain.telemetry.SessionTelemetryRecord
+import com.splitsignal.core.domain.telemetry.TelemetryOutcome
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -89,6 +91,7 @@ fun ProfileScreen(
     onOpenCognitiveStats: () -> Unit,
     onUpdatePrivacyMode: (PrivacyMode) -> Unit = {},
     transfers: List<FileTransferItem> = emptyList(),
+    recentLogs: List<SessionTelemetryRecord> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val maxContentWidth = if (windowSizeClass == WindowWidthSizeClass.Compact) 600.dp else 760.dp
@@ -147,7 +150,7 @@ fun ProfileScreen(
                 .widthIn(max = maxContentWidth)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             var isEditingName by remember { mutableStateOf(false) }
@@ -327,17 +330,26 @@ fun ProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Section: RECENT TRANSFERS & MATCHES
-                val recentActivities = remember(transfers, progression) {
+                val recentActivities = remember(transfers, recentLogs, progression) {
                     buildList {
                         transfers.filter { it.status == TransferStatus.COMPLETED }.forEach { t ->
-                            add(t.fileName to formatByteSize(t.fileSizeBytes))
+                            add(Triple(t.fileName, formatByteSize(t.fileSizeBytes), true))
                         }
-                        if (progression.dailyCompletedToday) {
-                            add("Daily Workout" to "Completed today")
+                        recentLogs.forEach { log ->
+                            val durSec = (log.solveDurationMs / 1000L).coerceAtLeast(1L)
+                            val eloStr = if (log.eloDelta > 0) "+${log.eloDelta} ELO" else if (log.eloDelta < 0) "${log.eloDelta} ELO" else log.outcome.name
+                            val label = log.modeId.replace('_', ' ').lowercase()
+                                .replaceFirstChar { it.uppercase() }
+                            add(Triple(label, "${durSec}s · $eloStr", log.outcome == TelemetryOutcome.WIN))
                         }
-                        progression.modeClears.forEach { (gameType, clears) ->
-                            if (clears > 0) {
-                                add(gameType.displayName to "$clears solved")
+                        if (recentLogs.isEmpty()) {
+                            if (progression.dailyCompletedToday) {
+                                add(Triple("Daily Workout", "Completed today", true))
+                            }
+                            progression.modeClears.forEach { (gameType, clears) ->
+                                if (clears > 0) {
+                                    add(Triple(gameType.displayName, "$clears solved", true))
+                                }
                             }
                         }
                     }
@@ -358,23 +370,33 @@ fun ProfileScreen(
                             )
                         }
                     } else {
-                        recentActivities.take(5).forEach { (title, subtitle) ->
+                        recentActivities.take(8).forEach { (title, subtitle, isSuccess) ->
                             LinearCard(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = Color(0xFF26B57B),
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = if (isSuccess) Color(0xFF26B57B) else SplitSignalColors.TextSecondary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = SplitSignalColors.TextPrimary,
+                                        )
+                                    }
                                     Text(
-                                        text = "$title · $subtitle",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = SplitSignalColors.TextPrimary,
+                                        text = subtitle,
+                                        style = LinearTextStyles.TabularDigit.copy(fontSize = 12.sp),
+                                        color = SplitSignalColors.TextSecondary,
                                     )
                                 }
                             }

@@ -195,8 +195,8 @@ class MathPuzzleEngine(
                 is SyncPacket.FileTransferDecision,
                 is SyncPacket.FileTransferProgress,
                 is SyncPacket.GameInvite,
-                is SyncPacket.GameInviteResponse,
-                -> Unit
+                is SyncPacket.GameInviteResponse -> Unit
+                else -> Unit
             }
         }
     }

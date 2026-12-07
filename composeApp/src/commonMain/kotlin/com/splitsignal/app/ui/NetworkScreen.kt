@@ -79,6 +79,7 @@ import com.splitsignal.core.domain.SyncPacket
 fun NetworkScreen(
     nearbyState: NearbyDevicesState,
     pendingRequests: List<SyncPacket.FriendRequest>,
+    outgoingRequestIds: Set<String> = emptySet(),
     isScanning: Boolean,
     searchQuery: String,
     windowSizeClass: WindowWidthSizeClass,
@@ -179,7 +180,7 @@ fun NetworkScreen(
             modifier = Modifier
                 .widthIn(max = maxContentWidth)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(20.dp),
+            contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
@@ -325,6 +326,7 @@ fun NetworkScreen(
                     ) {
                         NetworkDiscoveredPeerRow(
                             peer = peer,
+                            isRequestSent = peer.userId in outgoingRequestIds,
                             onAddFriend = { pendingAddFriendPeer = peer },
                             onChat = { onChatPeer(peer) },
                             onSendFile = { onSendFileToPeer(peer) },
@@ -804,6 +806,7 @@ private fun NetworkFriendInRangeRow(
 @Composable
 private fun NetworkDiscoveredPeerRow(
     peer: DiscoveredPeer,
+    isRequestSent: Boolean = false,
     onAddFriend: () -> Unit,
     onChat: () -> Unit,
     onSendFile: () -> Unit,
@@ -842,15 +845,16 @@ private fun NetworkDiscoveredPeerRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TactileTile(
-                    onClick = onAddFriend,
-                    backgroundColor = SplitSignalColors.SurfaceTile,
+                    onClick = { if (!isRequestSent) onAddFriend() },
+                    enabled = !isRequestSent,
+                    backgroundColor = if (isRequestSent) SplitSignalColors.BgCanvas else SplitSignalColors.SurfaceTile,
                     restingBorderColor = SplitSignalColors.BorderSubtle,
                     cornerRadius = 8.dp,
                 ) {
                     Text(
-                        text = "+Add",
+                        text = if (isRequestSent) "Sent" else "+Add",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SplitSignalColors.TextPrimary,
+                        color = if (isRequestSent) SplitSignalColors.TextMuted else SplitSignalColors.TextPrimary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                     )
                 }

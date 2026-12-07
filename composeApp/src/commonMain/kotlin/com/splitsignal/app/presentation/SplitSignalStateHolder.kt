@@ -2,9 +2,17 @@ package com.splitsignal.app.presentation
 
 import com.splitsignal.core.domain.BattleshipEngine
 import com.splitsignal.core.domain.BattleshipGameState
+import com.splitsignal.core.domain.BlockStackEngine
+import com.splitsignal.core.domain.BlockStackGameState
 import com.splitsignal.core.domain.BoardTheme
 import com.splitsignal.core.domain.ChatSessionManager
 import com.splitsignal.core.domain.ChatSessionUiState
+import com.splitsignal.core.domain.CheckersDifficulty
+import com.splitsignal.core.domain.CheckersEngine
+import com.splitsignal.core.domain.CheckersGameState
+import com.splitsignal.core.domain.CheckersMove
+import com.splitsignal.core.domain.CheckersPiece
+import com.splitsignal.core.domain.CheckersSide
 import com.splitsignal.core.domain.ClientSyncTransport
 import com.splitsignal.core.domain.CrossMathEngine
 import com.splitsignal.core.domain.CrossMathGameState
@@ -18,9 +26,29 @@ import com.splitsignal.core.domain.Fnv1a
 import com.splitsignal.core.domain.FriendRecord
 import com.splitsignal.core.domain.GameMode
 import com.splitsignal.core.domain.GameType
+import com.splitsignal.core.domain.GridFitEngine
+import com.splitsignal.core.domain.GridFitGameState
+import com.splitsignal.core.domain.GridFitLevelConfig
 import com.splitsignal.core.domain.HostSyncTransport
+import com.splitsignal.core.domain.InMemoryLocalStorageProvider
 import com.splitsignal.core.domain.InMemorySyncPipe
 import com.splitsignal.core.domain.InviteTokenCodec
+import com.splitsignal.core.domain.LocalStorageProvider
+import com.splitsignal.core.domain.ml.BanditArm
+import com.splitsignal.core.domain.ml.BanditContext
+import com.splitsignal.core.domain.ml.FlowDifficultyRegressor
+import com.splitsignal.core.domain.ml.HeroRecommendation
+import com.splitsignal.core.domain.ml.IntentBanditEngine
+import com.splitsignal.core.domain.ml.SocialActionSuggestion
+import com.splitsignal.core.domain.ml.SocialIntentPredictor
+import com.splitsignal.core.domain.ml.SocialInteractionState
+import com.splitsignal.core.domain.telemetry.NoOpTelemetryBlobUploader
+import com.splitsignal.core.domain.telemetry.SessionTelemetryRecord
+import com.splitsignal.core.domain.telemetry.SessionTelemetryTable
+import com.splitsignal.core.domain.telemetry.TelemetryBlobUploader
+import com.splitsignal.core.domain.telemetry.TelemetryBufferStore
+import com.splitsignal.core.domain.telemetry.TelemetryOutcome
+import com.splitsignal.core.domain.telemetry.TelemetrySyncCoordinator
 import com.splitsignal.core.domain.KenKenEngine
 import com.splitsignal.core.domain.KenKenGameState
 import com.splitsignal.core.domain.KenKenGenerator
@@ -61,6 +89,7 @@ import com.splitsignal.core.domain.UserIdentityStore
 import com.splitsignal.app.platform.AppLoggerBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,9 +118,12 @@ enum class AppScreen {
     KENKEN,
     MEMORY_MATRIX,
     MINDSNAP,
+    BLOCK_STACK,
+    GRID_FIT,
     STATS_PROFILE,
     MATH_SOLO,
     COOP_ACTIVE,
+    CHECKERS,
 }
 
 /**
@@ -129,6 +161,9 @@ data class SplitSignalAppUiState(
     val kenKenState: KenKenGameState,
     val memoryMatrixState: MemoryMatrixGameState,
     val mindsnapState: MindsnapGameState,
+    val blockStackState: BlockStackGameState = BlockStackGameState(),
+    val gridFitState: GridFitGameState = GridFitGameState(),
+    val checkersState: CheckersGameState = CheckersEngine.newGame(),
     val isTriathlonActive: Boolean,
     val triathlonRoundIndex: Int,
     val isDailyWorkoutRun: Boolean,
@@ -155,6 +190,9 @@ data class SplitSignalAppUiState(
     val chatUiState: ChatSessionUiState = ChatSessionUiState(),
     val isChatSheetOpen: Boolean = false,
     val isNearbyScanning: Boolean = false,
+    val recentTelemetryLogs: List<SessionTelemetryRecord> = emptyList(),
+    val recommendedHeroAction: HeroRecommendation? = null,
+    val postGameSocialSuggestion: SocialActionSuggestion? = null,
 ) {
     /**
      * Math state corresponding to the player's active role in two-device mode.
@@ -187,9 +225,31 @@ class SplitSignalStateHolder(
     private val progressionStore: ProgressionStore,
     private val identityStore: UserIdentityStore,
     private val fileTransferTransport: FileTransferTransport? = null,
+    private val storageProvider: LocalStorageProvider = InMemoryLocalStorageProvider(),
+    private val blobUploader: TelemetryBlobUploader = NoOpTelemetryBlobUploader(),
     private val scope: CoroutineScope,
 ) {
     val canHostLan: Boolean = transportFactory.canHostLan
+
+    private val telemetryTable = SessionTelemetryTable(storageProvider)
+    private val telemetrySyncCoordinator = TelemetrySyncCoordinator(
+        table = telemetryTable,
+        uploader = blobUploader,
+        scope = scope,
+    )
+    private val telemetryBuffer = TelemetryBufferStore(
+        table = telemetryTable,
+        scope = scope,
+        syncCoordinator = telemetrySyncCoordinator,
+    )
+    private val flowRegressor = FlowDifficultyRegressor(storageProvider)
+    private val intentBandit = IntentBanditEngine(storageProvider)
+    private val socialPredictor = SocialIntentPredictor(storageProvider)
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    private val sessionStartMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+    private val activeSessionId = "SESS-${Fnv1a.hash32("SESS:$sessionStartMs").toString(16)}"
+    private var telemetryNonce = 0
+    private val recentPlayedModes = ArrayDeque<String>(4)
 
     @OptIn(kotlin.time.ExperimentalTime::class)
     private val chatSessionManager = ChatSessionManager(
@@ -226,6 +286,11 @@ class SplitSignalStateHolder(
     private var activeKenKenEngine: KenKenEngine? = null
     private var activeMemoryMatrixEngine: MemoryMatrixEngine? = null
     private var activeMindsnapEngine: MindsnapEngine? = null
+    private var activeBlockStackEngine: BlockStackEngine? = null
+    private var activeGridFitEngine: GridFitEngine? = null
+    private val _checkersState = MutableStateFlow(CheckersEngine.newGame())
+    private var activeCheckersTransport: SyncTransport? = null
+    private var checkersAiJob: Job? = null
     private var matiksNonce: Int = 0
 
     private data class PendingOutgoingInvite(
@@ -282,6 +347,7 @@ class SplitSignalStateHolder(
                 kenKenState = buildIdleKenKenState(),
                 memoryMatrixState = buildIdleMemoryMatrixState(),
                 mindsnapState = buildIdleMindsnapState(),
+                checkersState = _checkersState.value,
                 isTriathlonActive = false,
                 triathlonRoundIndex = 0,
                 isDailyWorkoutRun = false,
@@ -316,6 +382,7 @@ class SplitSignalStateHolder(
                 _uiState.update { it.copy(progressionState = progression) }
                 AppLoggerBridge.setUserProperty("elo_rating", progression.elo.toString())
                 AppLoggerBridge.setUserProperty("streak_days", progression.streakDays.toString())
+                refreshHeroRecommendation()
             }
         }
         identityJob = scope.launch {
@@ -334,6 +401,7 @@ class SplitSignalStateHolder(
         nearbyDevicesJob = scope.launch {
             chatSessionManager.nearbyDevices.collect { nearby ->
                 _uiState.update { it.copy(nearbyDevices = nearby) }
+                refreshHeroRecommendation()
             }
         }
         chatStateJob = scope.launch {
@@ -341,9 +409,146 @@ class SplitSignalStateHolder(
                 _uiState.update { it.copy(chatUiState = chatState) }
             }
         }
+        scope.launch {
+            val history = telemetryBuffer.queryRecent(limit = 50)
+            flowRegressor.hydrate(history)
+            intentBandit.hydrate(history)
+            refreshHeroRecommendation()
+        }
+        scope.launch {
+            telemetryBuffer.observeRecentLogs(limit = 20).collect { logs ->
+                _uiState.update { it.copy(recentTelemetryLogs = logs) }
+            }
+        }
         if (canHostLan) {
             startSocialHostAndPresence()
         }
+    }
+
+    @OptIn(kotlin.time.ExperimentalTime::class)
+    private fun currentEpochMs(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
+
+    private fun refreshHeroRecommendation() {
+        val state = _uiState.value
+        val nowMs = currentEpochMs()
+        val sessionMin = ((nowMs - sessionStartMs).coerceAtLeast(0L) / 60_000f)
+        val hourOfDay = (((nowMs / 3_600_000L) % 24L).toInt()).coerceIn(0, 23)
+        val activeFlow = flowRegressor.predictFlowRecommendation(
+            modeId = state.selectedGameType.name,
+            sessionLengthMinutes = sessionMin,
+            currentHesitationMs = 1500L,
+        )
+        val allNearby = state.nearbyDevices.friendsInRange + state.nearbyDevices.unknownNearby
+        val nearestPeer = state.nearbyDevices.friendsInRange.firstOrNull() ?: allNearby.firstOrNull()
+        val context = BanditContext(
+            hourOfDay = hourOfDay,
+            sessionDurationMinutes = sessionMin,
+            nearbyPeersCount = allNearby.size,
+            nearestPeerName = nearestPeer?.displayName,
+            streakDays = state.progressionState.streakDays,
+            dailyCompletedToday = state.progressionState.dailyCompletedToday,
+            recentModeIds = recentPlayedModes.toList(),
+            fatigueDetected = activeFlow.fatigueDetected,
+        )
+        val hero = intentBandit.recommendHeroAction(context)
+        _uiState.update { it.copy(recommendedHeroAction = hero) }
+    }
+
+    fun onHeroRecommendationTapped(hero: HeroRecommendation) {
+        intentBandit.recordImpressionOutcome(hero.arm, tapped = true)
+        when (hero.arm) {
+            BanditArm.SOCIAL_CHECKERS_DUEL -> openLocalLink(GameType.CHECKERS, LinkTab.HOST)
+            BanditArm.STREAK_DAILY_WORKOUT -> startDailyWorkoutStep()
+            BanditArm.RAPID_MINDSNAP_BLITZ -> startMindsnap()
+            BanditArm.MEMORY_MATRIX_RESET -> startMemoryMatrix()
+            BanditArm.SUDOKU_FLOW -> startSudokuSolo(SudokuSize.SPRINT_6X6, SudokuDifficulty.MEDIUM)
+            BanditArm.CROSS_MATH_FLOW -> startCrossMath()
+            BanditArm.KENKEN_FLOW -> startKenKen()
+            BanditArm.CHECKERS_SOLO -> startCheckersVsAi(CheckersDifficulty.MEDIUM)
+        }
+    }
+
+    fun dismissHeroRecommendation(arm: BanditArm) {
+        intentBandit.recordImpressionOutcome(arm, tapped = false)
+        refreshHeroRecommendation()
+    }
+
+    fun onSocialSuggestionTapped(suggestion: SocialActionSuggestion) {
+        val nowMs = currentEpochMs()
+        val toState = when (suggestion.type) {
+            com.splitsignal.core.domain.ml.SocialSuggestionType.SHARE_MATCH_SUMMARY -> SocialInteractionState.SHARED_FILE
+            com.splitsignal.core.domain.ml.SocialSuggestionType.CHALLENGE_WITH_SEED -> SocialInteractionState.PLAYED_DUEL
+            com.splitsignal.core.domain.ml.SocialSuggestionType.REMATCH_PEER -> SocialInteractionState.PLAYED_DUEL
+        }
+        socialPredictor.recordTransition(
+            peerUserId = suggestion.peerUserId,
+            fromState = SocialInteractionState.PLAYED_SOLO,
+            toState = toState,
+            timestampMs = nowMs,
+        )
+        val allNearby = _uiState.value.nearbyDevices.friendsInRange + _uiState.value.nearbyDevices.unknownNearby
+        val peer = allNearby.firstOrNull { it.userId == suggestion.peerUserId }
+        if (peer != null) {
+            openPeerChat(peer)
+            if (suggestion.type != com.splitsignal.core.domain.ml.SocialSuggestionType.SHARE_MATCH_SUMMARY) {
+                sendQuickGameInvite(peer)
+            }
+        } else {
+            selectMainTab(MainTab.NETWORK)
+            openHub()
+        }
+        _uiState.update { it.copy(postGameSocialSuggestion = null) }
+    }
+
+    private fun recordRoundTelemetry(
+        modeId: String,
+        isMultiplayer: Boolean,
+        solveDurationMs: Long,
+        targetParMs: Long,
+        mistakeCount: Int,
+        outcome: TelemetryOutcome,
+        eloDelta: Int,
+    ) {
+        val nowMs = currentEpochMs()
+        val sessionMin = ((nowMs - sessionStartMs).coerceAtLeast(0L) / 60_000f)
+        val currentState = _uiState.value
+        val userId = currentState.userIdentity.userId.ifBlank { "LOCAL" }
+        val targetDiff = flowRegressor.getModelState(modeId).currentTargetDifficulty
+        telemetryNonce++
+        val allNearby = currentState.nearbyDevices.friendsInRange + currentState.nearbyDevices.unknownNearby
+        val record = SessionTelemetryRecord(
+            id = "LOG-$sessionStartMs-$telemetryNonce",
+            sessionId = activeSessionId,
+            userId = userId,
+            timestampMs = nowMs,
+            modeId = modeId,
+            isMultiplayer = isMultiplayer,
+            targetDifficulty = targetDiff,
+            solveDurationMs = solveDurationMs,
+            targetParMs = targetParMs,
+            mistakeCount = mistakeCount,
+            avgHesitationMs = if (solveDurationMs > 0L) (solveDurationMs / 10L).coerceIn(400L, 6000L) else 1500L,
+            nearbyPeersCount = allNearby.size,
+            outcome = outcome,
+            eloDelta = eloDelta,
+        )
+        if (recentPlayedModes.size >= 4) {
+            recentPlayedModes.removeLast()
+        }
+        recentPlayedModes.addFirst(modeId)
+
+        telemetryBuffer.recordAsync(record, flushImmediately = true)
+        flowRegressor.update(record, sessionLengthMinutes = sessionMin)
+
+        val suggestion = socialPredictor.predictPostGameAction(
+            isMultiplayer = isMultiplayer,
+            outcome = outcome,
+            nearbyPeers = allNearby,
+            friends = currentState.friends,
+            nowMs = nowMs,
+        )
+        _uiState.update { it.copy(postGameSocialSuggestion = suggestion) }
+        refreshHeroRecommendation()
     }
 
     /**
@@ -526,6 +731,7 @@ class SplitSignalStateHolder(
      * Sends a mutual friend request to [peer], connecting over WebSocket if not already active.
      */
     fun sendFriendRequest(peer: DiscoveredPeer) {
+        chatSessionManager.markFriendRequestSent(peer.userId)
         val activePeer = chatSessionManager.uiState.value.activePeer
         if (activePeer?.userId == peer.userId && socialClientTransport != null) {
             scope.launch {
@@ -587,6 +793,33 @@ class SplitSignalStateHolder(
             if (socialClientTransport != null) {
                 socialHostTransport?.send(acceptPacket)
             }
+            // Directly deliver FriendAccept to the requester's social host if discovered on LAN,
+            // guaranteeing delivery even if their temporary friendRequestJob socket timed out.
+            val devices = chatSessionManager.nearbyDevices.value
+            val requesterPeer = (devices.friendsInRange + devices.unknownNearby)
+                .firstOrNull { it.userId == request.fromUserId }
+            if (requesterPeer != null) {
+                val client = transportFactory.createClient(scope)
+                try {
+                    client.connect(
+                        host = requesterPeer.hostIp,
+                        port = requesterPeer.ktorPort,
+                        roomCode = SOCIAL_ROOM_CODE,
+                        role = PlayerRole.ANALYST,
+                    )
+                    val state = client.connectionState.first {
+                        it == TransportConnectionState.CONNECTED ||
+                            it == TransportConnectionState.ERROR ||
+                            it == TransportConnectionState.DISCONNECTED
+                    }
+                    if (state == TransportConnectionState.CONNECTED) {
+                        client.send(acceptPacket)
+                        kotlinx.coroutines.delay(350L)
+                    }
+                } finally {
+                    client.close()
+                }
+            }
         }
     }
 
@@ -599,6 +832,8 @@ class SplitSignalStateHolder(
 
     /**
      * Normalizes [userId] to uppercase `KMP-XXXX` and persists it as a manual friend if valid.
+     * If the peer is currently discovered on LAN, also sends a wire [SyncPacket.FriendRequest]
+     * so both devices mutually add each other.
      */
     @OptIn(kotlin.time.ExperimentalTime::class)
     fun addManualFriendById(userId: String) {
@@ -606,11 +841,17 @@ class SplitSignalStateHolder(
         if (!Regex("^KMP-[A-Z0-9]{4}$").matches(normalized)) return
         if (normalized == identityStore.identity.value.userId) return
         val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        val devices = chatSessionManager.nearbyDevices.value
+        val nearbyPeer = (devices.friendsInRange + devices.unknownNearby)
+            .firstOrNull { it.userId == normalized }
         identityStore.addOrUpdateFriend(
             userId = normalized,
-            displayName = normalized,
+            displayName = nearbyPeer?.displayName ?: normalized,
             nowMs = nowMs,
         )
+        if (nearbyPeer != null) {
+            sendFriendRequest(nearbyPeer)
+        }
     }
 
     /**
@@ -636,6 +877,13 @@ class SplitSignalStateHolder(
      */
     fun cancelFileTransfer(transferId: String) {
         chatSessionManager.cancelTransfer(transferId)
+    }
+
+    /**
+     * Clears any active chat validation error banner.
+     */
+    fun clearChatValidationError() {
+        chatSessionManager.clearValidationError()
     }
 
     /**
@@ -1147,6 +1395,296 @@ class SplitSignalStateHolder(
         e.restart(Fnv1a.hash32("MINDSNAP_R:$matiksNonce"))
     }
 
+    /** Launches Endless Flow-State Block Stack solo or daily workout step. */
+    fun startBlockStack(
+        isDailyStep: Boolean = false,
+        seedOverride: UInt? = null,
+    ) {
+        AppLoggerBridge.logEvent("game_start", mapOf("game_type" to "BLOCK_STACK", "is_daily" to isDailyStep))
+        stopLanActivity()
+        disposeCurrentSession()
+        matiksNonce++
+        val seed = seedOverride ?: Fnv1a.hash32("BLOCK_STACK:$matiksNonce")
+        val targetDifficulty = flowRegressor.getModelState(GameType.BLOCK_STACK.name).currentTargetDifficulty
+        val loopback = InMemorySyncPipe().localLoopback
+        soloPipeHost = loopback
+        val engine = BlockStackEngine(
+            seed = seed,
+            matchDifficulty = targetDifficulty,
+            isRace = false,
+            isDailyStep = isDailyStep,
+            transport = loopback,
+            scope = scope,
+        )
+        activeBlockStackEngine = engine
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.BLOCK_STACK,
+                gameMode = GameMode.SOLO_SPLIT,
+                selectedGameType = GameType.BLOCK_STACK,
+                blockStackState = engine.state.value,
+                isTriathlonActive = false,
+                triathlonRoundIndex = 0,
+                isDailyWorkoutRun = isDailyStep,
+                lastSolveReward = null,
+            )
+        }
+        observeActiveSession()
+    }
+
+    fun moveBlockStackLeft() { activeBlockStackEngine?.moveLeft() }
+    fun moveBlockStackRight() { activeBlockStackEngine?.moveRight() }
+    fun rotateBlockStack() { activeBlockStackEngine?.rotateCW() }
+    fun softDropBlockStack() { activeBlockStackEngine?.softDrop() }
+    fun hardDropBlockStack() { activeBlockStackEngine?.hardDrop() }
+    fun restartBlockStack() {
+        val e = activeBlockStackEngine ?: return
+        matiksNonce++
+        val targetDifficulty = if (e.state.value.isRace) {
+            e.state.value.matchDifficulty
+        } else {
+            flowRegressor.getModelState(GameType.BLOCK_STACK.name).currentTargetDifficulty
+        }
+        _uiState.update { it.copy(lastSolveReward = null) }
+        e.restart(Fnv1a.hash32("BLOCK_STACK_R:$matiksNonce"), targetDifficulty)
+    }
+
+    /** Launches numbered Solo Campaign Grid Fit at [levelNumber]. */
+    fun startGridFit(
+        levelNumber: Int = _uiState.value.progressionState.currentGridFitLevel,
+        isDailyStep: Boolean = false,
+    ) {
+        AppLoggerBridge.logEvent("game_start", mapOf("game_type" to "GRID_FIT", "level" to levelNumber))
+        stopLanActivity()
+        disposeCurrentSession()
+        val flowDiff = flowRegressor.getModelState(GameType.GRID_FIT.name).currentTargetDifficulty
+        val config = GridFitLevelConfig.forLevel(levelNumber, flowDiff)
+        val loopback = InMemorySyncPipe().localLoopback
+        soloPipeHost = loopback
+        val engine = GridFitEngine(
+            initialConfig = config,
+            isRace = false,
+            isDailyStep = isDailyStep,
+            transport = loopback,
+            scope = scope,
+        )
+        activeGridFitEngine = engine
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.GRID_FIT,
+                gameMode = GameMode.SOLO_SPLIT,
+                selectedGameType = GameType.GRID_FIT,
+                gridFitState = engine.state.value,
+                isTriathlonActive = false,
+                triathlonRoundIndex = 0,
+                isDailyWorkoutRun = isDailyStep,
+                lastSolveReward = null,
+            )
+        }
+        observeActiveSession()
+    }
+
+    fun selectGridFitPiece(pieceId: Int) { activeGridFitEngine?.selectPiece(pieceId) }
+    fun placeGridFitPieceAt(row: Int, col: Int) { activeGridFitEngine?.placePieceAt(row, col) }
+    fun removeGridFitPiece(pieceId: Int) { activeGridFitEngine?.removePiece(pieceId) }
+    fun advanceToNextGridFitLevel() {
+        val e = activeGridFitEngine ?: return
+        val currentState = e.state.value
+        val nextLevel = if (currentState.isRace) currentState.levelNumber else currentState.levelNumber + 1
+        val flowDiff = if (currentState.isRace) {
+            currentState.config.targetDifficulty
+        } else {
+            flowRegressor.getModelState(GameType.GRID_FIT.name).currentTargetDifficulty
+        }
+        val nextConfig = if (currentState.isRace) {
+            matiksNonce++
+            GridFitLevelConfig.forLevel(nextLevel, flowDiff).copy(seed = Fnv1a.hash32("GRID_FIT_R:$matiksNonce"))
+        } else {
+            GridFitLevelConfig.forLevel(nextLevel, flowDiff)
+        }
+        _uiState.update { it.copy(lastSolveReward = null) }
+        e.loadLevel(nextConfig)
+    }
+
+    // Checkers actions
+    fun startCheckersVsAi(difficulty: CheckersDifficulty = CheckersDifficulty.MEDIUM) {
+        AppLoggerBridge.logEvent("game_start", mapOf("game_type" to "CHECKERS", "difficulty" to difficulty.name))
+        stopLanActivity()
+        disposeCurrentSession()
+        val initial = CheckersEngine.newGame(isVsAi = true, aiDifficulty = difficulty)
+        _checkersState.value = initial
+        _uiState.update {
+            it.copy(
+                screen = AppScreen.CHECKERS,
+                checkersState = initial,
+                lastSolveReward = null,
+                gameMode = GameMode.SOLO_SPLIT,
+                selectedGameType = GameType.CHECKERS,
+            )
+        }
+    }
+
+    fun selectCheckersSquare(row: Int, col: Int) {
+        val current = _checkersState.value
+        if (current.isFinished || current.isThinkingAi) return
+
+        if (current.isDuel) {
+            if (!current.isLocalTurn) return
+            val prevMoveCount = current.moveCount
+            val updated = CheckersEngine.selectSquare(current, row, col)
+            _checkersState.value = updated
+            _uiState.update { it.copy(checkersState = updated) }
+
+            if (updated.moveCount > prevMoveCount) {
+                val lm = updated.lastMove
+                if (lm != null) {
+                    val packet = SyncPacket.CheckersMove(
+                        fromRow = lm.fromRow,
+                        fromCol = lm.fromCol,
+                        toRow = lm.toRow,
+                        toCol = lm.toCol,
+                    )
+                    scope.launch {
+                        activeCheckersTransport?.send(packet)
+                    }
+                }
+
+                if (updated.isFinished && updated.winner == updated.localSide) {
+                    val reward = progressionStore.recordModeSolve(
+                        gameType = GameType.CHECKERS,
+                        elapsedSeconds = 60,
+                        moves = updated.moveCount,
+                        mistakes = 0,
+                        parSeconds = 120,
+                        isRaceWin = true,
+                    )
+                    _uiState.update { it.copy(lastSolveReward = reward) }
+                    recordRoundTelemetry(
+                        modeId = GameType.CHECKERS.name,
+                        isMultiplayer = true,
+                        solveDurationMs = 60_000L,
+                        targetParMs = 120_000L,
+                        mistakeCount = 0,
+                        outcome = TelemetryOutcome.WIN,
+                        eloDelta = reward.eloDelta,
+                    )
+                }
+            }
+        } else if (current.isVsAi) {
+            val prevMoveCount = current.moveCount
+            val updated = CheckersEngine.selectSquare(current, row, col)
+            _checkersState.value = updated
+            _uiState.update { it.copy(checkersState = updated) }
+
+            if (updated.isFinished && updated.winner == CheckersSide.LIGHT) {
+                val reward = progressionStore.recordModeSolve(
+                    gameType = GameType.CHECKERS,
+                    elapsedSeconds = 60,
+                    moves = updated.moveCount,
+                    mistakes = 0,
+                    parSeconds = 120,
+                    isRaceWin = null,
+                )
+                _uiState.update { it.copy(lastSolveReward = reward) }
+                recordRoundTelemetry(
+                    modeId = GameType.CHECKERS.name,
+                    isMultiplayer = false,
+                    solveDurationMs = 60_000L,
+                    targetParMs = 120_000L,
+                    mistakeCount = 0,
+                    outcome = TelemetryOutcome.WIN,
+                    eloDelta = reward.eloDelta,
+                )
+                return
+            }
+
+            if (updated.activeSide == CheckersSide.DARK && !updated.isFinished && !updated.inMultiJump) {
+                triggerCheckersAiTurn()
+            }
+        }
+    }
+
+    private fun triggerCheckersAiTurn() {
+        checkersAiJob?.cancel()
+        checkersAiJob = scope.launch {
+            _checkersState.update { it.copy(isThinkingAi = true) }
+            _uiState.update { it.copy(checkersState = _checkersState.value) }
+            delay(400)
+
+            var state = _checkersState.value
+            if (!state.isFinished && state.activeSide == CheckersSide.DARK) {
+                val bestMove = CheckersEngine.computeAiMove(state)
+                if (bestMove != null) {
+                    state = CheckersEngine.applyMove(state, bestMove)
+
+                    while (state.inMultiJump && !state.isFinished) {
+                        _checkersState.value = state.copy(isThinkingAi = true)
+                        _uiState.update { it.copy(checkersState = _checkersState.value) }
+                        delay(300)
+                        val multiMove = CheckersEngine.computeAiMove(state) ?: break
+                        state = CheckersEngine.applyMove(state, multiMove)
+                    }
+
+                    val finalState = state.copy(isThinkingAi = false)
+                    _checkersState.value = finalState
+                    _uiState.update { it.copy(checkersState = finalState) }
+
+                    if (finalState.isFinished) {
+                        if (finalState.winner == CheckersSide.LIGHT) {
+                            val reward = progressionStore.recordModeSolve(
+                                gameType = GameType.CHECKERS,
+                                elapsedSeconds = 60,
+                                moves = finalState.moveCount,
+                                mistakes = 0,
+                                parSeconds = 120,
+                                isRaceWin = null,
+                            )
+                            _uiState.update { it.copy(lastSolveReward = reward) }
+                            recordRoundTelemetry(
+                                modeId = GameType.CHECKERS.name,
+                                isMultiplayer = false,
+                                solveDurationMs = 60_000L,
+                                targetParMs = 120_000L,
+                                mistakeCount = 0,
+                                outcome = TelemetryOutcome.WIN,
+                                eloDelta = reward.eloDelta,
+                            )
+                        } else if (finalState.winner == CheckersSide.DARK) {
+                            recordRoundTelemetry(
+                                modeId = GameType.CHECKERS.name,
+                                isMultiplayer = false,
+                                solveDurationMs = 60_000L,
+                                targetParMs = 120_000L,
+                                mistakeCount = 1,
+                                outcome = TelemetryOutcome.LOSS,
+                                eloDelta = 0,
+                            )
+                        }
+                    }
+                } else {
+                    _checkersState.update { it.copy(isThinkingAi = false) }
+                    _uiState.update { it.copy(checkersState = _checkersState.value) }
+                }
+            }
+        }
+    }
+
+    fun restartCheckers() {
+        checkersAiJob?.cancel()
+        val cur = _checkersState.value
+        val newState = if (cur.isDuel) {
+            val restartPacket = SyncPacket.CheckersRestart()
+            scope.launch {
+                activeCheckersTransport?.send(restartPacket)
+            }
+            CheckersEngine.newGame(isVsAi = false, isDuel = true, roomCode = cur.roomCode, localSide = cur.localSide)
+        } else {
+            CheckersEngine.newGame(isVsAi = true, aiDifficulty = cur.aiDifficulty)
+        }
+        _checkersState.value = newState
+        _uiState.update { it.copy(checkersState = newState, lastSolveReward = null) }
+    }
+
     /**
      * Selects cell [index] on the active Sudoku grid.
      */
@@ -1495,7 +2033,10 @@ class SplitSignalStateHolder(
                 GameType.KENKEN,
                 GameType.MEMORY_MATRIX,
                 GameType.MINDSNAP,
+                GameType.BLOCK_STACK,
+                GameType.GRID_FIT,
                 GameType.TRIATHLON,
+                GameType.CHECKERS,
                 -> {
                     _uiState.update { it.copy(hostRole = role) }
                 }
@@ -1564,6 +2105,7 @@ class SplitSignalStateHolder(
      * Disposes active discovery jobs, coroutines, game engines, and transports.
      */
     fun dispose() {
+        telemetryBuffer.flushOnBackground()
         progressionJob?.cancel()
         progressionJob = null
         socialHostJob?.cancel()
@@ -1744,6 +2286,8 @@ class SplitSignalStateHolder(
             GameType.KENKEN,
             GameType.MEMORY_MATRIX,
             GameType.MINDSNAP,
+            GameType.BLOCK_STACK,
+            GameType.GRID_FIT,
             GameType.TRIATHLON,
             -> {
                 val isTriathlon = gameType == GameType.TRIATHLON
@@ -1753,6 +2297,7 @@ class SplitSignalStateHolder(
                     seed = seed,
                     transport = transport,
                     roundIndex = 0,
+                    matchDifficulty = 0.5f,
                 )
                 _uiState.update { current ->
                     current.copy(
@@ -1765,6 +2310,32 @@ class SplitSignalStateHolder(
                         triathlonRoundIndex = 0,
                         isDailyWorkoutRun = false,
                         activeRole = role,
+                        lastSolveReward = null,
+                    )
+                }
+            }
+
+            GameType.CHECKERS -> {
+                val localSide = if (isHostSide) CheckersSide.LIGHT else CheckersSide.DARK
+                val checkersState = CheckersEngine.newGame(
+                    isVsAi = false,
+                    isDuel = true,
+                    roomCode = if (isHostSide) hostRoomCode else _uiState.value.clientRoomCodeInput.trim().uppercase(),
+                    localSide = localSide,
+                )
+                _checkersState.value = checkersState
+                _uiState.update { current ->
+                    current.copy(
+                        screen = AppScreen.CHECKERS,
+                        activeTab = MainTab.PLAY,
+                        isChatSheetOpen = false,
+                        gameMode = gameMode,
+                        selectedGameType = gameType,
+                        checkersState = checkersState,
+                        activeRole = role,
+                        isTriathlonActive = false,
+                        triathlonRoundIndex = 0,
+                        isDailyWorkoutRun = false,
                         lastSolveReward = null,
                     )
                 }
@@ -1955,6 +2526,8 @@ class SplitSignalStateHolder(
             GameType.KENKEN,
             GameType.MEMORY_MATRIX,
             GameType.MINDSNAP,
+            GameType.BLOCK_STACK,
+            GameType.GRID_FIT,
             GameType.TRIATHLON,
             -> {
                 val isTriathlon = gameType == GameType.TRIATHLON
@@ -1964,6 +2537,7 @@ class SplitSignalStateHolder(
                     seed = seed,
                     transport = transport,
                     roundIndex = 0,
+                    matchDifficulty = 0.5f,
                 )
                 _uiState.update { current ->
                     current.copy(
@@ -1972,6 +2546,36 @@ class SplitSignalStateHolder(
                         gameMode = GameMode.LAN_HOST,
                         selectedGameType = gameType,
                         isTriathlonActive = isTriathlon,
+                        triathlonRoundIndex = 0,
+                        isDailyWorkoutRun = false,
+                        nearbyRooms = emptyList(),
+                        lastSolveReward = null,
+                        activeRole = PlayerRole.OPERATOR,
+                        hostRoomCode = hostRoomCode,
+                        hostAddress = transport.boundAddress.value,
+                        hostInviteToken = "",
+                        connectedClients = transport.connectedClients.value,
+                        clientConnectionState = TransportConnectionState.DISCONNECTED,
+                    )
+                }
+            }
+
+            GameType.CHECKERS -> {
+                val initial = CheckersEngine.newGame(
+                    isVsAi = false,
+                    isDuel = true,
+                    roomCode = hostRoomCode,
+                    localSide = CheckersSide.LIGHT,
+                )
+                _checkersState.value = initial
+                _uiState.update { current ->
+                    current.copy(
+                        screen = targetScreen,
+                        linkTab = LinkTab.HOST,
+                        gameMode = GameMode.LAN_HOST,
+                        selectedGameType = gameType,
+                        checkersState = initial,
+                        isTriathlonActive = false,
                         triathlonRoundIndex = 0,
                         isDailyWorkoutRun = false,
                         nearbyRooms = emptyList(),
@@ -2113,6 +2717,8 @@ class SplitSignalStateHolder(
             GameType.KENKEN,
             GameType.MEMORY_MATRIX,
             GameType.MINDSNAP,
+            GameType.BLOCK_STACK,
+            GameType.GRID_FIT,
             GameType.TRIATHLON,
             -> {
                 val isTriathlon = gameType == GameType.TRIATHLON
@@ -2122,6 +2728,7 @@ class SplitSignalStateHolder(
                     seed = seed,
                     transport = transport,
                     roundIndex = 0,
+                    matchDifficulty = 0.5f,
                 )
                 _uiState.update { current ->
                     current.copy(
@@ -2130,6 +2737,35 @@ class SplitSignalStateHolder(
                         gameMode = GameMode.LAN_CLIENT,
                         selectedGameType = gameType,
                         isTriathlonActive = isTriathlon,
+                        triathlonRoundIndex = 0,
+                        isDailyWorkoutRun = false,
+                        lastSolveReward = null,
+                        activeRole = role,
+                        hostAddress = null,
+                        hostInviteToken = "",
+                        connectedClients = 0,
+                        clientConnectionState = transport.connectionState.value,
+                        clientValidationError = null,
+                    )
+                }
+            }
+
+            GameType.CHECKERS -> {
+                val initial = CheckersEngine.newGame(
+                    isVsAi = false,
+                    isDuel = true,
+                    roomCode = roomCode,
+                    localSide = CheckersSide.DARK,
+                )
+                _checkersState.value = initial
+                _uiState.update { current ->
+                    current.copy(
+                        screen = AppScreen.LOCAL_LINK,
+                        linkTab = LinkTab.JOIN,
+                        gameMode = GameMode.LAN_CLIENT,
+                        selectedGameType = gameType,
+                        checkersState = initial,
+                        isTriathlonActive = false,
                         triathlonRoundIndex = 0,
                         isDailyWorkoutRun = false,
                         lastSolveReward = null,
@@ -2168,6 +2804,8 @@ class SplitSignalStateHolder(
         val activeKenKen = activeKenKenEngine
         val activeMemoryMatrix = activeMemoryMatrixEngine
         val activeMindsnap = activeMindsnapEngine
+        val activeBlockStack = activeBlockStackEngine
+        val activeGridFit = activeGridFitEngine
         val activeHost = hostTransport
         val activeClient = clientTransport
 
@@ -2240,6 +2878,87 @@ class SplitSignalStateHolder(
             }
             if (activeMindsnap != null) {
                 launch { observeMindsnapState(activeMindsnap) }
+            }
+            if (activeBlockStack != null) {
+                launch { observeBlockStackState(activeBlockStack) }
+            }
+            if (activeGridFit != null) {
+                launch { observeGridFitState(activeGridFit) }
+            }
+
+            val checkersTransport = if (_uiState.value.selectedGameType == GameType.CHECKERS) (activeHost ?: activeClient ?: p2pChallengeTransport) else null
+            if (checkersTransport != null) {
+                activeCheckersTransport = checkersTransport
+                launch {
+                    checkersTransport.incomingPackets.collect { packet ->
+                        when (packet) {
+                            is SyncPacket.CheckersMove -> {
+                                val current = _checkersState.value
+                                val legalMoves = CheckersEngine.getLegalMoves(current.board, current.activeSide, current.multiJumpSquare)
+                                val matching = legalMoves.firstOrNull {
+                                    it.fromRow == packet.fromRow &&
+                                    it.fromCol == packet.fromCol &&
+                                    it.toRow == packet.toRow &&
+                                    it.toCol == packet.toCol
+                                }
+                                val move = matching ?: CheckersMove(
+                                    fromRow = packet.fromRow,
+                                    fromCol = packet.fromCol,
+                                    toRow = packet.toRow,
+                                    toCol = packet.toCol,
+                                )
+                                val newState = CheckersEngine.applyMove(current, move)
+                                _checkersState.value = newState
+                                _uiState.update { it.copy(checkersState = newState) }
+
+                                if (newState.isFinished) {
+                                    if (newState.winner == newState.localSide) {
+                                        val reward = progressionStore.recordModeSolve(
+                                            gameType = GameType.CHECKERS,
+                                            elapsedSeconds = 60,
+                                            moves = newState.moveCount,
+                                            mistakes = 0,
+                                            parSeconds = 120,
+                                            isRaceWin = true,
+                                        )
+                                        _uiState.update { it.copy(lastSolveReward = reward) }
+                                        recordRoundTelemetry(
+                                            modeId = GameType.CHECKERS.name,
+                                            isMultiplayer = true,
+                                            solveDurationMs = 60_000L,
+                                            targetParMs = 120_000L,
+                                            mistakeCount = 0,
+                                            outcome = TelemetryOutcome.WIN,
+                                            eloDelta = reward.eloDelta,
+                                        )
+                                    } else {
+                                        recordRoundTelemetry(
+                                            modeId = GameType.CHECKERS.name,
+                                            isMultiplayer = true,
+                                            solveDurationMs = 60_000L,
+                                            targetParMs = 120_000L,
+                                            mistakeCount = 1,
+                                            outcome = TelemetryOutcome.LOSS,
+                                            eloDelta = -14,
+                                        )
+                                    }
+                                }
+                            }
+                            is SyncPacket.CheckersRestart -> {
+                                val cur = _checkersState.value
+                                val fresh = CheckersEngine.newGame(
+                                    isVsAi = false,
+                                    isDuel = true,
+                                    roomCode = cur.roomCode,
+                                    localSide = cur.localSide,
+                                )
+                                _checkersState.value = fresh
+                                _uiState.update { it.copy(checkersState = fresh, lastSolveReward = null) }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
             }
 
             if (activeHost != null) {
@@ -2362,6 +3081,15 @@ class SplitSignalStateHolder(
                     timeSeconds = state.elapsedSeconds,
                     eloChange = r.eloDelta,
                 )
+                recordRoundTelemetry(
+                    modeId = if (state.size == SudokuSize.CLASSIC_9X9) GameType.SUDOKU_9X9.name else GameType.SUDOKU_6X6.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = if (state.size == SudokuSize.CLASSIC_9X9) 180_000L else 90_000L,
+                    mistakeCount = state.mistakes,
+                    outcome = if (isRaceWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
+                )
                 r
             } else {
                 null
@@ -2385,6 +3113,7 @@ class SplitSignalStateHolder(
         seed: UInt,
         transport: SyncTransport,
         roundIndex: Int,
+        matchDifficulty: Float = 0.5f,
     ) {
         when (gameType) {
             GameType.CROSS_MATH -> {
@@ -2412,6 +3141,30 @@ class SplitSignalStateHolder(
                 activeMindsnapEngine = e
                 _uiState.update { it.copy(mindsnapState = e.state.value) }
             }
+            GameType.BLOCK_STACK -> {
+                val e = BlockStackEngine(
+                    seed = seed,
+                    matchDifficulty = matchDifficulty,
+                    isRace = true,
+                    roundIndex = roundIndex,
+                    transport = transport,
+                    scope = scope,
+                )
+                activeBlockStackEngine = e
+                _uiState.update { it.copy(blockStackState = e.state.value) }
+            }
+            GameType.GRID_FIT -> {
+                val config = GridFitLevelConfig.forLevel(1, matchDifficulty).copy(seed = seed)
+                val e = GridFitEngine(
+                    initialConfig = config,
+                    isRace = true,
+                    roundIndex = roundIndex,
+                    transport = transport,
+                    scope = scope,
+                )
+                activeGridFitEngine = e
+                _uiState.update { it.copy(gridFitState = e.state.value) }
+            }
             else -> Unit
         }
     }
@@ -2438,6 +3191,15 @@ class SplitSignalStateHolder(
                     score = r.xpEarned,
                     timeSeconds = state.elapsedSeconds,
                     eloChange = r.eloDelta,
+                )
+                recordRoundTelemetry(
+                    modeId = GameType.CROSS_MATH.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = 75_000L,
+                    mistakeCount = state.mistakes,
+                    outcome = if (isWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
                 )
                 r
             } else null
@@ -2472,6 +3234,15 @@ class SplitSignalStateHolder(
                     timeSeconds = state.elapsedSeconds,
                     eloChange = r.eloDelta,
                 )
+                recordRoundTelemetry(
+                    modeId = GameType.MATH_MAZE.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = 45_000L,
+                    mistakeCount = state.mistakes,
+                    outcome = if (isWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
+                )
                 r
             } else null
             _uiState.update {
@@ -2504,6 +3275,15 @@ class SplitSignalStateHolder(
                     score = r.xpEarned,
                     timeSeconds = state.elapsedSeconds,
                     eloChange = r.eloDelta,
+                )
+                recordRoundTelemetry(
+                    modeId = GameType.KENKEN.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = 90_000L,
+                    mistakeCount = state.mistakes,
+                    outcome = if (isWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
                 )
                 r
             } else null
@@ -2542,6 +3322,15 @@ class SplitSignalStateHolder(
                     score = r.xpEarned,
                     timeSeconds = state.elapsedSeconds,
                     eloChange = r.eloDelta,
+                )
+                recordRoundTelemetry(
+                    modeId = GameType.MEMORY_MATRIX.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = 30_000L,
+                    mistakeCount = state.mistakes,
+                    outcome = if (isWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
                 )
                 r
             } else null
@@ -2582,11 +3371,118 @@ class SplitSignalStateHolder(
                     timeSeconds = state.elapsedSeconds,
                     eloChange = r.eloDelta,
                 )
+                recordRoundTelemetry(
+                    modeId = GameType.MINDSNAP.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = 40_000L,
+                    mistakeCount = state.mistakes,
+                    outcome = if (isWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
+                )
                 r
             } else null
             _uiState.update {
                 it.copy(
                     mindsnapState = state,
+                    lastSolveReward = reward ?: it.lastSolveReward,
+                )
+            }
+        }
+    }
+
+    private suspend fun observeBlockStackState(engine: BlockStackEngine) {
+        var prevGameOver = engine.state.value.isGameOver
+        engine.state.collect { state ->
+            val justFinished = !prevGameOver && state.isGameOver
+            prevGameOver = state.isGameOver
+            val reward = if (justFinished) {
+                val isWin = if (state.isRace) {
+                    val oppScore = state.opponentProgress?.score ?: 0
+                    state.score >= oppScore
+                } else {
+                    null
+                }
+                val r = progressionStore.recordModeSolve(
+                    gameType = GameType.BLOCK_STACK,
+                    elapsedSeconds = state.elapsedSeconds,
+                    moves = state.linesCleared.coerceAtLeast(1),
+                    mistakes = state.comboDrops,
+                    parSeconds = 60,
+                    bestCombo = state.bestCombo,
+                    isDailyStep = state.isDailyStep,
+                    isRaceWin = isWin,
+                )
+                AppLoggerBridge.logGameCompleted(
+                    gameType = "BLOCK_STACK",
+                    score = state.score,
+                    timeSeconds = state.elapsedSeconds,
+                    eloChange = r.eloDelta,
+                )
+                recordRoundTelemetry(
+                    modeId = GameType.BLOCK_STACK.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = 60_000L,
+                    mistakeCount = state.comboDrops,
+                    outcome = if (isWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
+                )
+                r
+            } else null
+            _uiState.update {
+                it.copy(
+                    blockStackState = state,
+                    lastSolveReward = reward ?: it.lastSolveReward,
+                )
+            }
+        }
+    }
+
+    private suspend fun observeGridFitState(engine: GridFitEngine) {
+        var prevSolved = engine.state.value.isSolved
+        engine.state.collect { state ->
+            val justSolved = !prevSolved && state.isSolved
+            prevSolved = state.isSolved
+            val reward = if (justSolved) {
+                val isWin = if (state.isRace) state.opponentProgress?.finished != true else null
+                if (!state.isRace) {
+                    progressionStore.recordGridFitLevelClear(
+                        clearedLevel = state.levelNumber,
+                        starsEarned = state.starsEarned,
+                    )
+                }
+                val parSec = (state.config.targetParMs / 1000L).toInt()
+                val r = progressionStore.recordModeSolve(
+                    gameType = GameType.GRID_FIT,
+                    elapsedSeconds = state.elapsedSeconds,
+                    moves = state.moves,
+                    mistakes = state.mistakes,
+                    parSeconds = parSec,
+                    bestCombo = state.starsEarned,
+                    isDailyStep = state.isDailyStep,
+                    isRaceWin = isWin,
+                )
+                AppLoggerBridge.logGameCompleted(
+                    gameType = "GRID_FIT",
+                    score = r.xpEarned,
+                    timeSeconds = state.elapsedSeconds,
+                    eloChange = r.eloDelta,
+                )
+                recordRoundTelemetry(
+                    modeId = GameType.GRID_FIT.name,
+                    isMultiplayer = state.isRace,
+                    solveDurationMs = state.elapsedSeconds * 1000L,
+                    targetParMs = state.config.targetParMs,
+                    mistakeCount = state.mistakes,
+                    outcome = if (isWin == false) TelemetryOutcome.LOSS else TelemetryOutcome.WIN,
+                    eloDelta = r.eloDelta,
+                )
+                r
+            } else null
+            _uiState.update {
+                it.copy(
+                    gridFitState = state,
                     lastSolveReward = reward ?: it.lastSolveReward,
                 )
             }
@@ -2710,11 +3606,19 @@ class SplitSignalStateHolder(
         activeKenKenEngine?.dispose()
         activeMemoryMatrixEngine?.dispose()
         activeMindsnapEngine?.dispose()
+        activeBlockStackEngine?.dispose()
+        activeGridFitEngine?.dispose()
         activeCrossMathEngine = null
         activeMathMazeEngine = null
         activeKenKenEngine = null
         activeMemoryMatrixEngine = null
         activeMindsnapEngine = null
+        activeBlockStackEngine = null
+        activeGridFitEngine = null
+
+        checkersAiJob?.cancel()
+        checkersAiJob = null
+        activeCheckersTransport = null
 
         soloPipeHost?.close()
         soloPipeClient?.close()
@@ -2886,7 +3790,10 @@ class SplitSignalStateHolder(
             GameType.KENKEN -> AppScreen.KENKEN
             GameType.MEMORY_MATRIX -> AppScreen.MEMORY_MATRIX
             GameType.MINDSNAP -> AppScreen.MINDSNAP
+            GameType.BLOCK_STACK -> AppScreen.BLOCK_STACK
+            GameType.GRID_FIT -> AppScreen.GRID_FIT
             GameType.TRIATHLON -> AppScreen.MINDSNAP
+            GameType.CHECKERS -> AppScreen.CHECKERS
             GameType.MATH, GameType.BATTLESHIP -> AppScreen.COOP_ACTIVE
         }
     }

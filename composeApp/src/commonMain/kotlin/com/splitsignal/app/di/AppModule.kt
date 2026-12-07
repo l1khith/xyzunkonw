@@ -5,6 +5,8 @@ import com.splitsignal.core.domain.Fnv1a
 import com.splitsignal.core.domain.LocalIpProvider
 import com.splitsignal.core.domain.ProgressionStore
 import com.splitsignal.core.domain.UserIdentityStore
+import com.splitsignal.core.domain.telemetry.NoOpTelemetryBlobUploader
+import com.splitsignal.core.domain.telemetry.TelemetryBlobUploader
 import com.splitsignal.core.network.networkModule
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.KoinApplication
@@ -19,7 +21,7 @@ import kotlin.time.ExperimentalTime
 @OptIn(ExperimentalTime::class)
 val commonAppModule: Module = module {
     includes(networkModule)
-    single { ProgressionStore() }
+    single { ProgressionStore(storage = get()) }
     single {
         val nowMs = Clock.System.now().toEpochMilliseconds()
         val ipHint = runCatching { get<LocalIpProvider>().getLocalIpv4Address() }.getOrDefault("")
@@ -34,6 +36,8 @@ val commonAppModule: Module = module {
             progressionStore = get(),
             identityStore = get(),
             fileTransferTransport = getOrNull(),
+            storageProvider = get(),
+            blobUploader = getOrNull<TelemetryBlobUploader>() ?: NoOpTelemetryBlobUploader(),
             scope = scope,
         )
     }

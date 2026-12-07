@@ -222,6 +222,9 @@ class JvmFileTransferTransport(
                         out.flush()
                     }
 
+                    if (totalBytes > 0L && bytesTransferred != totalBytes) {
+                        throw IllegalStateException("Incomplete transfer ($bytesTransferred / $totalBytes bytes)")
+                    }
                     val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                     onProgress(bytesTransferred, (bytesTransferred * 1000L) / elapsedMs)
                     onComplete(targetFile.absolutePath)

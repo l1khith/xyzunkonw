@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * Duolingo-style streak tiers unlocked by consecutive daily solves.
@@ -124,6 +127,8 @@ data class ProgressionState(
     val activeTheme: BoardTheme = BoardTheme.OBSIDIAN_DARK,
     val hintTokens: Int = 2,
     val unlockedTrophies: Set<CompetenceTrophy> = emptySet(),
+    val currentGridFitLevel: Int = 1,
+    val gridFitBestStars: Map<Int, Int> = emptyMap(),
 ) {
     /** Competitive league derived from [elo]. */
     val league: EloLeague
@@ -145,13 +150,54 @@ data class ProgressionState(
         }
 }
 
+@Serializable
+private data class GridFitProgressSnapshot(
+    val currentLevel: Int = 1,
+    val bestStars: Map<Int, Int> = emptyMap(),
+)
+
 /**
  * Manages player progression, solve rewards, rank titles, and coin shop purchases.
  */
 class ProgressionStore(
     initialState: ProgressionState = ProgressionState(),
+    private val storage: LocalStorageProvider? = null,
 ) {
-    private val _state: MutableStateFlow<ProgressionState> = MutableStateFlow(initialState)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val _state: MutableStateFlow<ProgressionState> = MutableStateFlow(loadGridFitProgress(initialState))
+
+    private fun loadGridFitProgress(base: ProgressionState): ProgressionState {
+        val raw = storage?.readText(GRID_FIT_STORAGE_KEY) ?: return base
+        val snap = runCatching { json.decodeFromString<GridFitProgressSnapshot>(raw) }.getOrNull() ?: return base
+        return base.copy(
+            currentGridFitLevel = snap.currentLevel.coerceAtLeast(1),
+            gridFitBestStars = snap.bestStars,
+        )
+    }
+
+    /**
+     * Records a Grid Fit level completion, updates best stars for [clearedLevel],
+     * unlocks `clearedLevel + 1` if applicable, and persists locally.
+     */
+    fun recordGridFitLevelClear(clearedLevel: Int, starsEarned: Int) {
+        _state.update { current ->
+            val prevBest = current.gridFitBestStars[clearedLevel] ?: 0
+            val updatedStars = current.gridFitBestStars.toMutableMap().apply {
+                put(clearedLevel, maxOf(prevBest, starsEarned.coerceIn(1, 3)))
+            }
+            val nextLevel = maxOf(current.currentGridFitLevel, clearedLevel + 1)
+            val snap = GridFitProgressSnapshot(currentLevel = nextLevel, bestStars = updatedStars)
+            storage?.writeText(GRID_FIT_STORAGE_KEY, json.encodeToString(snap))
+            current.copy(
+                currentGridFitLevel = nextLevel,
+                gridFitBestStars = updatedStars,
+            )
+        }
+    }
 
     /**
      * Observable progression state stream.
@@ -468,9 +514,10 @@ class ProgressionStore(
     }
 
     companion object {
-        const val STREAK_FREEZE_COST = 100
+        private const val STREAK_FREEZE_COST = 100
         const val HINT_TOKEN_COST = 40
         private const val MIN_ELO = 0
+        private const val GRID_FIT_STORAGE_KEY = "grid_fit_series_progress.json"
 
         /** 4-step Daily Brain Workout sequence. */
         val DAILY_WORKOUT_ORDER: List<GameType> = listOf(

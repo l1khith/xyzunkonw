@@ -24,19 +24,25 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
@@ -84,6 +90,7 @@ import com.splitsignal.app.presentation.LinkTab
 import com.splitsignal.app.presentation.MainTab
 import com.splitsignal.app.presentation.SplitSignalAppUiState
 import com.splitsignal.app.presentation.SplitSignalStateHolder
+import com.splitsignal.app.ui.CheckersScreen
 import com.splitsignal.app.ui.CrossMathScreen
 import com.splitsignal.app.ui.DirectChatSheet
 import com.splitsignal.app.ui.GamesHubScreen
@@ -165,10 +172,6 @@ fun SplitSignalApp(
         var showAddFriendDialog by remember { mutableStateOf(false) }
         var showSettingsModal by remember { mutableStateOf(false) }
 
-        val pendingInvitesCount = if (uiState.chatUiState.pendingGameInvite != null) 1 else 0
-        val pendingRequestsCount = uiState.chatUiState.incomingFriendRequests.size
-        val hasPendingNotifications = pendingInvitesCount + pendingRequestsCount > 0
-
         val activeBanner: GlobalBannerItem? = when {
             uiState.chatUiState.pendingGameInvite != null ->
                 GlobalBannerItem.Invite(uiState.chatUiState.pendingGameInvite!!)
@@ -185,7 +188,7 @@ fun SplitSignalApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(SplitSignalColors.BgObsidian)
-                    .safeDrawingPadding(),
+                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)),
             ) {
                 val windowSizeClass = WindowSizeClass.calculateFromSize(DpSize(maxWidth, maxHeight))
                 val widthSizeClass = windowSizeClass.widthSizeClass
@@ -193,6 +196,13 @@ fun SplitSignalApp(
 
                 AnimatedContent(
                     targetState = uiState.screen,
+                    modifier = if (uiState.screen == AppScreen.HUB) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding()
+                    },
                     transitionSpec = {
                         (slideInVertically(animationSpec = tween(220)) { it / 16 } +
                             fadeIn(animationSpec = tween(220))) togetherWith
@@ -205,12 +215,10 @@ fun SplitSignalApp(
                             uiState = uiState,
                             widthSizeClass = widthSizeClass,
                             isDesktop = isDesktop,
-                            hasPendingNotifications = hasPendingNotifications,
                             networkSearchQuery = networkSearchQuery,
                             onNetworkSearchQueryChange = { networkSearchQuery = it },
                             onOpenAddFriend = { showAddFriendDialog = true },
                             onOpenSettings = { showSettingsModal = true },
-                            onNotificationClick = { resolvedHolder.selectMainTab(MainTab.NETWORK) },
                             onSelectTab = resolvedHolder::selectMainTab,
                             holder = resolvedHolder,
                             onPickFileForPeer = { peer ->
@@ -344,10 +352,48 @@ fun SplitSignalApp(
                             onExit = resolvedHolder::openHub,
                         )
 
+                        AppScreen.BLOCK_STACK -> com.splitsignal.app.ui.BlockStackScreen(
+                            state = uiState.blockStackState,
+                            progression = uiState.progressionState,
+                            reward = uiState.lastSolveReward,
+                            roomCode = if (uiState.blockStackState.isRace) uiState.activeRoomCode else null,
+                            widthSizeClass = widthSizeClass,
+                            onMoveLeft = resolvedHolder::moveBlockStackLeft,
+                            onMoveRight = resolvedHolder::moveBlockStackRight,
+                            onRotate = resolvedHolder::rotateBlockStack,
+                            onSoftDrop = resolvedHolder::softDropBlockStack,
+                            onHardDrop = resolvedHolder::hardDropBlockStack,
+                            onPlayAgain = resolvedHolder::restartBlockStack,
+                            onExit = resolvedHolder::openHub,
+                        )
+
+                        AppScreen.GRID_FIT -> com.splitsignal.app.ui.GridFitScreen(
+                            state = uiState.gridFitState,
+                            progression = uiState.progressionState,
+                            reward = uiState.lastSolveReward,
+                            roomCode = if (uiState.gridFitState.isRace) uiState.activeRoomCode else null,
+                            widthSizeClass = widthSizeClass,
+                            onSelectPiece = resolvedHolder::selectGridFitPiece,
+                            onPlaceAt = resolvedHolder::placeGridFitPieceAt,
+                            onRemovePiece = resolvedHolder::removeGridFitPiece,
+                            onNextLevel = resolvedHolder::advanceToNextGridFitLevel,
+                            onExit = resolvedHolder::openHub,
+                        )
+
                         AppScreen.STATS_PROFILE -> StatsProfileScreen(
                             progression = uiState.progressionState,
                             widthSizeClass = widthSizeClass,
                             onBack = resolvedHolder::openHub,
+                        )
+
+                        AppScreen.CHECKERS -> CheckersScreen(
+                            state = uiState.checkersState,
+                            progression = uiState.progressionState,
+                            reward = uiState.lastSolveReward,
+                            widthSizeClass = widthSizeClass,
+                            onSelectSquare = resolvedHolder::selectCheckersSquare,
+                            onPlayAgain = resolvedHolder::restartCheckers,
+                            onExit = resolvedHolder::openHub,
                         )
 
                         AppScreen.COOP_ACTIVE -> when (uiState.selectedGameType) {
@@ -369,6 +415,16 @@ fun SplitSignalApp(
                                 onErase = resolvedHolder::eraseSudokuCell,
                                 onUseHint = resolvedHolder::useSudokuHint,
                                 onPlayAgain = resolvedHolder::restartSudoku,
+                                onExit = resolvedHolder::openHub,
+                            )
+
+                            GameType.CHECKERS -> CheckersScreen(
+                                state = uiState.checkersState,
+                                progression = uiState.progressionState,
+                                reward = uiState.lastSolveReward,
+                                widthSizeClass = widthSizeClass,
+                                onSelectSquare = resolvedHolder::selectCheckersSquare,
+                                onPlayAgain = resolvedHolder::restartCheckers,
                                 onExit = resolvedHolder::openHub,
                             )
 
@@ -409,10 +465,16 @@ fun SplitSignalApp(
                         onAcceptTransfer = { id -> resolvedHolder.respondToFileOffer(id, accept = true) },
                         onDeclineTransfer = { id -> resolvedHolder.respondToFileOffer(id, accept = false) },
                         onCancelTransfer = resolvedHolder::cancelFileTransfer,
+                        onOpenFile = { filePath, mimeType ->
+                            mediaBridge.openFile(filePath, mimeType) { _ -> }
+                        },
                         onShareFile = { filePath, mimeType ->
                             mediaBridge.shareFile(filePath, mimeType) { _ -> }
                         },
-                        onDismissError = {},
+                        loadImagePreview = { filePath ->
+                            mediaBridge.loadImageBitmap(filePath)
+                        },
+                        onDismissError = resolvedHolder::clearChatValidationError,
                         onClose = resolvedHolder::closePeerChat,
                     )
                 }
@@ -483,12 +545,10 @@ private fun AppShell(
     uiState: SplitSignalAppUiState,
     widthSizeClass: WindowWidthSizeClass,
     isDesktop: Boolean,
-    hasPendingNotifications: Boolean,
     networkSearchQuery: String,
     onNetworkSearchQueryChange: (String) -> Unit,
     onOpenAddFriend: () -> Unit,
     onOpenSettings: () -> Unit,
-    onNotificationClick: () -> Unit,
     onSelectTab: (MainTab) -> Unit,
     holder: SplitSignalStateHolder,
     onPickFileForPeer: (com.splitsignal.core.domain.DiscoveredPeer) -> Unit,
@@ -506,8 +566,6 @@ private fun AppShell(
                     streakDays = uiState.progressionState.streakDays,
                     coins = uiState.progressionState.coins,
                     elo = uiState.progressionState.elo,
-                    hasPendingNotifications = hasPendingNotifications,
-                    onNotificationClick = onNotificationClick,
                     onOpenAddFriend = onOpenAddFriend,
                     onOpenSettings = onOpenSettings,
                 )
@@ -534,30 +592,36 @@ private fun AppShell(
                 streakDays = uiState.progressionState.streakDays,
                 coins = uiState.progressionState.coins,
                 elo = uiState.progressionState.elo,
-                hasPendingNotifications = hasPendingNotifications,
-                onNotificationClick = onNotificationClick,
                 onOpenAddFriend = onOpenAddFriend,
                 onOpenSettings = onOpenSettings,
             )
-            HubTabContent(
-                uiState = uiState,
-                widthSizeClass = widthSizeClass,
-                networkSearchQuery = networkSearchQuery,
-                onNetworkSearchQueryChange = onNetworkSearchQueryChange,
-                holder = holder,
-                onPickFileForPeer = onPickFileForPeer,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-            if (onLaunchDualDesktopDemo != null) {
-                DesktopJudgeDemoBar(
-                    onLaunchMath = { onLaunchDualDesktopDemo(GameType.MATH) },
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                HubTabContent(
+                    uiState = uiState,
+                    widthSizeClass = widthSizeClass,
+                    networkSearchQuery = networkSearchQuery,
+                    onNetworkSearchQueryChange = onNetworkSearchQueryChange,
+                    holder = holder,
+                    onPickFileForPeer = onPickFileForPeer,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (onLaunchDualDesktopDemo != null) {
+                    DesktopJudgeDemoBar(
+                        onLaunchMath = { onLaunchDualDesktopDemo(GameType.MATH) },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
+                MobileBottomNavBar(
+                    activeTab = uiState.activeTab,
+                    onSelectTab = onSelectTab,
+                    onAddFriendClick = onOpenAddFriend,
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
-            MobileBottomNavBar(
-                activeTab = uiState.activeTab,
-                onSelectTab = onSelectTab,
-                onAddFriendClick = onOpenAddFriend,
-            )
         }
     }
 }
@@ -599,12 +663,18 @@ private fun HubTabContent(
                 onPlayKenKen = { holder.startKenKen() },
                 onPlayMemoryMatrix = { holder.startMemoryMatrix() },
                 onPlayMindsnap = { holder.startMindsnap() },
+                onPlayBlockStack = { holder.startBlockStack() },
+                onPlayGridFit = { holder.startGridFit() },
+                onPlayCheckers = holder::startCheckersVsAi,
+                recommendedHero = uiState.recommendedHeroAction,
+                onHeroTapped = holder::onHeroRecommendationTapped,
                 onOpenStatsProfile = holder::openStatsProfile,
             )
 
             MainTab.NETWORK -> NetworkScreen(
                 nearbyState = uiState.nearbyDevices,
                 pendingRequests = uiState.chatUiState.incomingFriendRequests,
+                outgoingRequestIds = uiState.chatUiState.outgoingFriendRequestIds,
                 isScanning = uiState.isNearbyScanning,
                 searchQuery = networkSearchQuery,
                 windowSizeClass = widthSizeClass,
@@ -630,6 +700,7 @@ private fun HubTabContent(
                 onOpenCognitiveStats = holder::openStatsProfile,
                 onUpdatePrivacyMode = holder::updatePrivacyMode,
                 transfers = uiState.chatUiState.transfers,
+                recentLogs = uiState.recentTelemetryLogs,
             )
         }
     }
@@ -641,8 +712,6 @@ private fun ContextualTopBar(
     streakDays: Int,
     coins: Int,
     elo: Int,
-    hasPendingNotifications: Boolean,
-    onNotificationClick: () -> Unit,
     onOpenAddFriend: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -779,10 +848,6 @@ private fun ContextualTopBar(
 
                 // Screen-specific actions if on Network tab
                 if (activeTab == MainTab.NETWORK) {
-                    NotificationBellButton(
-                        hasBadge = hasPendingNotifications,
-                        onClick = onNotificationClick,
-                    )
                     TopBarIconButton(
                         icon = Icons.Rounded.Add,
                         contentDescription = "Add friend by ID",
@@ -801,40 +866,6 @@ private fun ContextualTopBar(
             }
         }
         HorizontalDivider(color = ShellHairline, thickness = 1.dp)
-    }
-}
-
-@Composable
-private fun NotificationBellButton(
-    hasBadge: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(ShellNavSurface)
-            .border(1.dp, ShellHairline, RoundedCornerShape(8.dp))
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Notifications,
-            contentDescription = "Notifications",
-            tint = ShellActiveText,
-            modifier = Modifier.size(17.dp),
-        )
-        if (hasBadge) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(ShellBadgeRed),
-            )
-        }
     }
 }
 
@@ -951,12 +982,14 @@ private fun MobileBottomNavBar(
     activeTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     onAddFriendClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     SsBottomNav(
         items = navItems(activeTab, onSelectTab),
         onFabClick = if (activeTab == MainTab.NETWORK) onAddFriendClick else null,
         fabIcon = SsIcons.AddFriend,
         fabContentDescription = "Add friend",
+        modifier = modifier,
     )
 }
 
@@ -1083,7 +1116,7 @@ private fun AddFriendByIdDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ShellTopBarBg.copy(alpha = 0.88f))
+            .background(SplitSignalColors.BgCanvas.copy(alpha = 0.88f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1092,28 +1125,90 @@ private fun AddFriendByIdDialog(
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        LinearCard(
+        Column(
             modifier = Modifier
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(SplitSignalColors.SurfaceCard)
+                .background(SplitSignalColors.CardTopRimBrush)
+                .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(14.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
-                ),
-            borderColor = ShellAccentIndigo,
-            contentPadding = 20.dp,
+                )
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = "ADD FRIEND BY ID",
-                style = MaterialTheme.typography.labelSmall,
-                color = ShellAccentIndigo,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(SplitSignalColors.SurfaceTile)
+                            .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(9.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = "Add Friend",
+                            tint = SplitSignalColors.TextPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "NETWORK",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 0.8.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = SplitSignalColors.TextSecondary,
+                        )
+                        Text(
+                            text = "Add Friend by ID",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = SplitSignalColors.TextPrimary,
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(SplitSignalColors.SurfaceTile)
+                        .border(1.dp, SplitSignalColors.BorderSubtle, CircleShape)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(role = Role.Button, onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close dialog",
+                        tint = SplitSignalColors.TextSecondary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+
             Text(
                 text = "Enter a friend's permanent KMP-XXXX identifier to add them to your list.",
                 style = MaterialTheme.typography.bodySmall,
-                color = ShellInactiveText,
+                color = SplitSignalColors.TextSecondary,
             )
+
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it.uppercase() },
@@ -1125,16 +1220,17 @@ private fun AddFriendByIdDialog(
                         color = SplitSignalColors.TextMuted,
                     )
                 },
-                textStyle = LinearTextStyles.TabularLabel.copy(color = ShellActiveText),
+                textStyle = LinearTextStyles.TabularLabel.copy(color = SplitSignalColors.TextPrimary),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ShellAccentIndigo,
-                    unfocusedBorderColor = ShellHairline,
+                    focusedBorderColor = SplitSignalColors.BorderFocus,
+                    unfocusedBorderColor = SplitSignalColors.BorderSubtle,
                     focusedContainerColor = SplitSignalColors.SurfaceTile,
                     unfocusedContainerColor = SplitSignalColors.SurfaceTile,
-                    cursorColor = ShellAccentIndigo,
+                    cursorColor = SplitSignalColors.TextPrimary,
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1142,26 +1238,29 @@ private fun AddFriendByIdDialog(
                 TactileTile(
                     onClick = onDismiss,
                     backgroundColor = SplitSignalColors.SurfaceTile,
-                    restingBorderColor = ShellHairline,
+                    restingBorderColor = SplitSignalColors.BorderSubtle,
+                    cornerRadius = 8.dp,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
                         text = "Cancel",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ShellInactiveText,
+                        color = SplitSignalColors.TextSecondary,
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                 }
                 TactileTile(
                     onClick = { if (isValid) onAdd(normalized) },
-                    backgroundColor = if (isValid) ShellAccentIndigo else SplitSignalColors.SurfaceTile,
-                    restingBorderColor = if (isValid) ShellAccentIndigo else ShellHairline,
+                    backgroundColor = if (isValid) SplitSignalColors.TextPrimary else SplitSignalColors.SurfaceTile,
+                    restingBorderColor = if (isValid) SplitSignalColors.TextPrimary else SplitSignalColors.BorderSubtle,
+                    cornerRadius = 8.dp,
+                    enabled = isValid,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
                         text = "Add Friend",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isValid) Color(0xFF08090A) else SplitSignalColors.TextMuted,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isValid) SplitSignalColors.BgCanvas else SplitSignalColors.TextMuted,
                         modifier = Modifier.padding(vertical = 10.dp),
                     )
                 }
@@ -1173,9 +1272,10 @@ private fun AddFriendByIdDialog(
 @Composable
 private fun DesktopJudgeDemoBar(
     onLaunchMath: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(SplitSignalColors.SurfaceCard)
             .border(1.dp, SplitSignalColors.BorderSubtle)

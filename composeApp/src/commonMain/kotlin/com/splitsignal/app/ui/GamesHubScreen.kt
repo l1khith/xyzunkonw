@@ -93,6 +93,7 @@ import com.splitsignal.app.presentation.LinkTab
 import com.splitsignal.app.presentation.SplitSignalAppUiState
 import com.splitsignal.app.ui.design.SsIcon
 import com.splitsignal.app.ui.design.SsIcons
+import com.splitsignal.core.domain.CheckersDifficulty
 import com.splitsignal.core.domain.DiscoveredRoom
 import com.splitsignal.core.domain.GameType
 import com.splitsignal.core.domain.PlayerRole
@@ -101,6 +102,8 @@ import com.splitsignal.core.domain.StreakTier
 import com.splitsignal.core.domain.SudokuDifficulty
 import com.splitsignal.core.domain.SudokuSize
 import com.splitsignal.core.domain.TransportConnectionState
+import com.splitsignal.core.domain.ml.BanditArm
+import com.splitsignal.core.domain.ml.HeroRecommendation
 import kotlinx.coroutines.delay
 
 
@@ -109,7 +112,6 @@ private data class HubGameItem(
     val title: String,
     val subtitle: String,
     val icon: DrawableResource,
-    val tag: String,
     val eloReward: String,
 )
 
@@ -134,6 +136,11 @@ fun GamesHubScreen(
     onPlayKenKen: () -> Unit,
     onPlayMemoryMatrix: () -> Unit,
     onPlayMindsnap: () -> Unit,
+    onPlayBlockStack: () -> Unit = {},
+    onPlayGridFit: () -> Unit = {},
+    onPlayCheckers: (CheckersDifficulty) -> Unit = {},
+    recommendedHero: HeroRecommendation? = null,
+    onHeroTapped: (HeroRecommendation) -> Unit = {},
     onOpenStatsProfile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -242,14 +249,17 @@ fun GamesHubScreen(
                                 color = if (progressionState.dailyCompletedToday) SplitSignalColors.AccentEmerald else SplitSignalColors.TextPrimary,
                             )
                         }
+                        val activeHero = recommendedHero?.takeIf {
+                            it.arm != BanditArm.STREAK_DAILY_WORKOUT && !progressionState.dailyCompletedToday
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "DAILY WORKOUT",
+                                text = activeHero?.eyebrow ?: "DAILY WORKOUT",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SplitSignalColors.AccentIndigo,
+                                color = if (activeHero?.isMultiplayer == true) SplitSignalColors.AccentEmerald else SplitSignalColors.AccentIndigo,
                             )
                             Text(
-                                text = if (progressionState.dailyCompletedToday) "Workout Completed" else "4-Step Brain Circuit",
+                                text = activeHero?.title ?: if (progressionState.dailyCompletedToday) "Workout Completed" else "4-Step Brain Circuit",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -258,21 +268,32 @@ fun GamesHubScreen(
                                 color = SplitSignalColors.TextPrimary,
                             )
                             Text(
-                                text = "${progressionState.streakDays} Day Streak · +50 ELO Bonus",
+                                text = activeHero?.subtitle ?: "${progressionState.streakDays} Day Streak · +50 ELO Bonus",
                                 style = LinearTextStyles.TabularLabel.copy(fontSize = 12.sp, color = SplitSignalColors.TextSecondary),
                             )
                         }
                     }
                     HubPillButton(
-                        label = if (progressionState.dailyCompletedToday) "Completed" else "Start Step",
+                        label = recommendedHero?.takeIf {
+                            it.arm != BanditArm.STREAK_DAILY_WORKOUT && !progressionState.dailyCompletedToday
+                        }?.ctaLabel ?: if (progressionState.dailyCompletedToday) "Completed" else "Start Step",
                         accentColor = SplitSignalColors.AccentIndigo,
                         isProminent = !progressionState.dailyCompletedToday,
-                        onClick = onStartDailyWorkout,
+                        onClick = {
+                            val activeHero = recommendedHero?.takeIf {
+                                it.arm != BanditArm.STREAK_DAILY_WORKOUT && !progressionState.dailyCompletedToday
+                            }
+                            if (activeHero != null) {
+                                onHeroTapped(activeHero)
+                            } else {
+                                onStartDailyWorkout()
+                            }
+                        },
                     )
                 }
             }
 
-            // 2. 1V1 LOCAL ARENA DUEL CARD
+            // 2. QUICK MATCH / HEAD-TO-HEAD
             LinearCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -288,16 +309,17 @@ fun GamesHubScreen(
                     GameType.CROSS_MATH,
                     GameType.KENKEN,
                     GameType.MINDSNAP,
+                    GameType.CHECKERS,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "1V1 LOCAL ARENA",
+                            text = "HEAD-TO-HEAD",
                             style = MaterialTheme.typography.labelSmall,
                             color = SplitSignalColors.TextSecondary,
                         )
                         Text(
-                            text = "Local Wi-Fi Race",
+                            text = "Play with a friend nearby",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -314,9 +336,11 @@ fun GamesHubScreen(
                             HubSegmentPill(
                                 label = when (mode) {
                                     GameType.SUDOKU_6X6 -> "Sudoku"
-                                    GameType.CROSS_MATH -> "Cross Math"
+                                    GameType.CROSS_MATH -> "Cross"
                                     GameType.KENKEN -> "KenKen"
-                                    else -> "Mindsnap"
+                                    GameType.MINDSNAP -> "Mindsnap"
+                                    GameType.CHECKERS -> "Checkers"
+                                    else -> mode.displayName
                                 },
                                 isSelected = selectedDuelMode == mode,
                                 onClick = { selectedDuelMode = mode },
@@ -329,7 +353,7 @@ fun GamesHubScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         HubPillButton(
-                            label = "Host Duel",
+                            label = "Host Match",
                             accentColor = SplitSignalColors.AccentIndigo,
                             isProminent = true,
                             onClick = { onHostDuel(selectedDuelMode) },
@@ -346,7 +370,7 @@ fun GamesHubScreen(
                 }
             }
 
-            // 3. SOLO PRACTICE SECTION
+            // 3. ALL PUZZLES SECTION
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -357,17 +381,20 @@ fun GamesHubScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "SOLO PRACTICE",
+                    text = "ALL PUZZLES",
                     style = MaterialTheme.typography.labelSmall,
                     color = SplitSignalColors.TextSecondary,
                 )
 
-            listOf(
-                HubGameItem("sudoku", "SUDOKU", "Classic 9x9 logic puzzle", SsIcons.SudokuGrid, "9×9", "+25 ELO"),
-                HubGameItem("cross_math", "CROSS MATH", "3x3 arithmetic crossword", SsIcons.CrossMath, "3×3", "+20 ELO"),
-                HubGameItem("kenken", "KENKEN", "4x4 arithmetic cages", SsIcons.KenKen, "4×4", "+25 ELO"),
-                HubGameItem("mindsnap", "MINDSNAP BLITZ", "60s rapid combo drill", SsIcons.MindSnap, "60s", "+30 ELO"),
-            ).forEach { (id, title, subtitle, gameIcon, tag, eloReward) ->
+                listOf(
+                    HubGameItem("sudoku", "SUDOKU", "Classic logic puzzle", SsIcons.SudokuGrid, "+25 ELO"),
+                    HubGameItem("cross_math", "CROSS MATH", "Arithmetic crossword", SsIcons.CrossMath, "+20 ELO"),
+                    HubGameItem("kenken", "KENKEN", "Arithmetic cages", SsIcons.KenKen, "+25 ELO"),
+                    HubGameItem("mindsnap", "MINDSNAP BLITZ", "Rapid mental drill", SsIcons.MindSnap, "+30 ELO"),
+                    HubGameItem("block_stack", "BLOCK STACK", "Endless combo stacker", SsIcons.MindSnap, "+30 ELO"),
+                    HubGameItem("grid_fit", "GRID FIT", "LVL ${progressionState.currentGridFitLevel} · Polyomino pack", SsIcons.SudokuGrid, "+30 ELO"),
+                    HubGameItem("checkers", "CHECKERS", "Tactical capture duel", SsIcons.Checkers, "+30 ELO"),
+                ).forEach { (id, title, subtitle, gameIcon, eloReward) ->
                 val isExpanded = expandedGameId == id
                 Column(
                     modifier = Modifier
@@ -446,21 +473,6 @@ fun GamesHubScreen(
                                     .padding(horizontal = 6.dp, vertical = 3.dp),
                             ) {
                                 Text(
-                                    text = tag,
-                                    style = LinearTextStyles.TabularLabel.copy(
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF8A8F98),
-                                    ),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color(0xFF16181C))
-                                    .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                            ) {
-                                Text(
                                     text = eloReward,
                                     style = LinearTextStyles.TabularLabel.copy(
                                         fontSize = 11.sp,
@@ -489,17 +501,23 @@ fun GamesHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 HubPillButton(
-                                    label = "Solo",
+                                    label = if (id == "checkers") "Play vs AI" else "Solo",
                                     accentColor = SplitSignalColors.TextPrimary,
                                     isProminent = false,
                                     onClick = { selectedMode = "solo" },
                                     modifier = Modifier.weight(1f),
                                 )
                                 HubPillButton(
-                                    label = "Duo",
+                                    label = if (id == "checkers") "1v1 Duel" else "Duo",
                                     accentColor = SplitSignalColors.AccentIndigo,
                                     isProminent = true,
-                                    onClick = { selectedMode = "duo" },
+                                    onClick = {
+                                        if (id == "checkers") {
+                                            onHostDuel(GameType.CHECKERS)
+                                        } else {
+                                            selectedMode = "duo"
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -509,8 +527,8 @@ fun GamesHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 val isDuo = selectedMode == "duo"
-                                val easyLabel = if (id == "sudoku") "Easy 6×6" else "Easy"
-                                val hardLabel = if (id == "sudoku") "Hard 9×9" else "Hard"
+                                val easyLabel = if (id == "checkers") "Easy AI" else "Easy"
+                                val hardLabel = if (id == "checkers") "Hard AI" else "Hard"
 
                                 HubPillButton(
                                     label = easyLabel,
@@ -522,6 +540,9 @@ fun GamesHubScreen(
                                                 "sudoku" -> GameType.SUDOKU_6X6
                                                 "cross_math" -> GameType.CROSS_MATH
                                                 "kenken" -> GameType.KENKEN
+                                                "block_stack" -> GameType.BLOCK_STACK
+                                                "grid_fit" -> GameType.GRID_FIT
+                                                "checkers" -> GameType.CHECKERS
                                                 else -> GameType.MINDSNAP
                                             }
                                             onHostDuel(gameType)
@@ -530,6 +551,9 @@ fun GamesHubScreen(
                                                 "sudoku" -> onPlaySudokuSolo(SudokuSize.SPRINT_6X6, SudokuDifficulty.EASY)
                                                 "cross_math" -> onPlayCrossMath()
                                                 "kenken" -> onPlayKenKen()
+                                                "block_stack" -> onPlayBlockStack()
+                                                "grid_fit" -> onPlayGridFit()
+                                                "checkers" -> onPlayCheckers(CheckersDifficulty.EASY)
                                                 else -> onPlayMindsnap()
                                             }
                                         }
@@ -546,6 +570,9 @@ fun GamesHubScreen(
                                                 "sudoku" -> GameType.SUDOKU_9X9
                                                 "cross_math" -> GameType.CROSS_MATH
                                                 "kenken" -> GameType.KENKEN
+                                                "block_stack" -> GameType.BLOCK_STACK
+                                                "grid_fit" -> GameType.GRID_FIT
+                                                "checkers" -> GameType.CHECKERS
                                                 else -> GameType.MINDSNAP
                                             }
                                             onHostDuel(gameType)
@@ -554,6 +581,9 @@ fun GamesHubScreen(
                                                 "sudoku" -> onPlaySudokuSolo(SudokuSize.CLASSIC_9X9, SudokuDifficulty.HARD)
                                                 "cross_math" -> onPlayCrossMath()
                                                 "kenken" -> onPlayKenKen()
+                                                "block_stack" -> onPlayBlockStack()
+                                                "grid_fit" -> onPlayGridFit()
+                                                "checkers" -> onPlayCheckers(CheckersDifficulty.HARD)
                                                 else -> onPlayMindsnap()
                                             }
                                         }
@@ -565,6 +595,7 @@ fun GamesHubScreen(
                     }
                 }
             }
+            Spacer(modifier = Modifier.height(112.dp))
         }
     }
 }
@@ -1202,6 +1233,8 @@ private fun GameTypeToggleRow(
     val duelModes = listOf(
         GameType.CROSS_MATH,
         GameType.MINDSNAP,
+        GameType.BLOCK_STACK,
+        GameType.GRID_FIT,
         GameType.MEMORY_MATRIX,
         GameType.MATH_MAZE,
         GameType.KENKEN,

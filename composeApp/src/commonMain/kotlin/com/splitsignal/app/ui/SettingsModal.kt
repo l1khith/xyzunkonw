@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Clean Linear-inspired Settings dialog strictly focused on functional storage
- * and P2P file transfer preferences.
+ * and P2P file transfer preferences, aligned with the app-wide monochrome/Linear obsidian aesthetic.
  */
 @Composable
 fun SettingsModal(
@@ -63,20 +63,21 @@ fun SettingsModal(
     onClose: () -> Unit,
 ) {
     val backdropInteraction = remember { MutableInteractionSource() }
-    val modalScale = remember { Animatable(0.92f) }
+    val cardInteraction = remember { MutableInteractionSource() }
+    val modalScale = remember { Animatable(0.94f) }
     val modalAlpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
         launch {
             modalScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 420f),
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 450f),
             )
         }
         launch {
             modalAlpha.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 180),
+                animationSpec = tween(durationMillis = 160),
             )
         }
     }
@@ -84,14 +85,14 @@ fun SettingsModal(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xD908090A))
+            .background(SplitSignalColors.BgCanvas.copy(alpha = 0.88f))
             .clickable(
                 interactionSource = backdropInteraction,
                 indication = null,
                 onClick = onClose,
             )
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(16.dp),
+            .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -103,11 +104,12 @@ fun SettingsModal(
                     scaleY = modalScale.value
                     alpha = modalAlpha.value
                 }
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(SplitSignalColors.SurfaceCard)
-                .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(16.dp))
+                .background(SplitSignalColors.CardTopRimBrush)
+                .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(14.dp))
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = cardInteraction,
                     indication = null,
                     onClick = {},
                 )
@@ -126,32 +128,31 @@ fun SettingsModal(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(9.dp))
                             .background(SplitSignalColors.SurfaceTile)
-                            .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(10.dp)),
+                            .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(9.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Settings",
-                            tint = SplitSignalColors.AccentIndigo,
-                            modifier = Modifier.size(18.dp),
+                            tint = SplitSignalColors.TextPrimary,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = "PREFERENCES",
-                            style = LinearTextStyles.TabularLabel.copy(
-                                fontSize = 10.sp,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 0.8.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SplitSignalColors.AccentIndigo,
                             ),
+                            color = SplitSignalColors.TextSecondary,
                         )
                         Text(
                             text = "Settings",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = SplitSignalColors.TextPrimary,
@@ -161,7 +162,7 @@ fun SettingsModal(
 
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(SplitSignalColors.SurfaceTile)
                         .border(1.dp, SplitSignalColors.BorderSubtle, CircleShape)
@@ -173,27 +174,28 @@ fun SettingsModal(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close settings",
                         tint = SplitSignalColors.TextSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
 
-            // Section: STORAGE & DOWNLOADS
+            // Section Header: STORAGE & DOWNLOADS
             Text(
                 text = "STORAGE & DOWNLOADS",
-                style = LinearTextStyles.TabularLabel.copy(
-                    fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 0.6.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = SplitSignalColors.TextSecondary,
                 ),
+                color = SplitSignalColors.TextMuted,
             )
 
+            // Inner Settings Card / Tiles
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(SplitSignalColors.SurfaceTile)
-                    .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(12.dp))
+                    .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(10.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -208,21 +210,33 @@ fun SettingsModal(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FolderOpen,
-                            contentDescription = "Save Folder",
-                            tint = SplitSignalColors.AccentIndigo,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(SplitSignalColors.SurfaceCard)
+                                .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderOpen,
+                                contentDescription = "Save Folder",
+                                tint = SplitSignalColors.TextSecondary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "Save Folder",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = SplitSignalColors.TextPrimary,
                             )
                             Text(
                                 text = defaultSaveDir.ifBlank { "~/Downloads/SplitSignal" },
-                                style = LinearTextStyles.TabularLabel.copy(fontSize = 11.sp),
+                                style = LinearTextStyles.TabularLabel.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Normal,
+                                ),
                                 color = SplitSignalColors.TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -249,7 +263,7 @@ fun SettingsModal(
                             } else {
                                 SplitSignalColors.TextMuted
                             },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }
@@ -267,16 +281,25 @@ fun SettingsModal(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Save,
-                            contentDescription = "Auto-Save",
-                            tint = SplitSignalColors.AccentEmerald,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(SplitSignalColors.SurfaceCard)
+                                .border(1.dp, SplitSignalColors.BorderSubtle, RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Save,
+                                contentDescription = "Auto-Save",
+                                tint = SplitSignalColors.TextSecondary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "Auto-Save Received Files",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = SplitSignalColors.TextPrimary,
                             )
                             Text(
@@ -291,9 +314,9 @@ fun SettingsModal(
                         checked = autoSaveFiles,
                         onCheckedChange = onToggleAutoSave,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color(0xFFF7F8F8),
-                            checkedTrackColor = SplitSignalColors.AccentEmerald,
-                            uncheckedThumbColor = SplitSignalColors.TextSecondary,
+                            checkedThumbColor = SplitSignalColors.BgCanvas,
+                            checkedTrackColor = SplitSignalColors.TextPrimary,
+                            uncheckedThumbColor = SplitSignalColors.TextMuted,
                             uncheckedTrackColor = SplitSignalColors.SurfaceCard,
                             uncheckedBorderColor = SplitSignalColors.BorderSubtle,
                         ),

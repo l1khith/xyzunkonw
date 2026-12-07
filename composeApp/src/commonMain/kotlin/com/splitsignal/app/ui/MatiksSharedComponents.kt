@@ -776,6 +776,8 @@ fun StatsProfileScreen(
                     GameType.SUDOKU_6X6,
                     GameType.MEMORY_MATRIX,
                     GameType.MINDSNAP,
+                    GameType.BLOCK_STACK,
+                    GameType.GRID_FIT,
                     GameType.TRIATHLON,
                 )
                 trackedModes.forEach { mode ->

@@ -58,6 +58,7 @@ import splitsignal.composeapp.generated.resources.ic_sudoku_grid
 import splitsignal.composeapp.generated.resources.ic_cross_math
 import splitsignal.composeapp.generated.resources.ic_kenken
 import splitsignal.composeapp.generated.resources.ic_mindsnap
+import splitsignal.composeapp.generated.resources.ic_checkers
 import splitsignal.composeapp.generated.resources.ic_sports_esports
 import splitsignal.composeapp.generated.resources.ic_square
 import splitsignal.composeapp.generated.resources.ic_star
@@ -97,6 +98,7 @@ object SsIcons {
     val CrossMath: DrawableResource = Res.drawable.ic_cross_math
     val KenKen: DrawableResource = Res.drawable.ic_kenken
     val MindSnap: DrawableResource = Res.drawable.ic_mindsnap
+    val Checkers: DrawableResource = Res.drawable.ic_checkers
     val Trophy: DrawableResource = Res.drawable.ic_star
     val TrendUp: DrawableResource = Res.drawable.ic_trending_up
     val Schedule: DrawableResource = Res.drawable.ic_schedule
